@@ -83,7 +83,7 @@
           <div class="c-footer">
             <span class="c-donors"><i class="bi bi-people"></i> {{ c.donor_count }} {% trans "জন দাতা" %}</span>
             <div class="c-actions">
-              {% if c.status != 'completed' %}
+              {% if c.is_accepting_donations %}
               <button class="btn-donate-card"
                 data-donate-trigger
                 data-slug="{{ c.slug }}"

@@ -2,6 +2,7 @@ from .base import PaymentGateway
 
 
 class ManualGateway(PaymentGateway):
+    name = 'manual'
     """
     Today's live flow, unchanged: the donor sends money themselves to a
     displayed bKash/Nagad/Rocket number and types in the Transaction
@@ -22,5 +23,5 @@ class ManualGateway(PaymentGateway):
         # verification happens by hand in the admin, not through this path.
         return {
             'success': False, 'donation': None,
-            'gateway_txn_id': '', 'amount': None, 'raw': {},
+            'gateway_txn_id': '', 'gateway_val_id': None, 'amount': None, 'raw': {},
         }

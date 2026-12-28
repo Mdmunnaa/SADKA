@@ -14,43 +14,69 @@
 <section class="sec" style="background:var(--gray-50);">
   <div class="container" style="max-width:700px;">
 
+    {% if site.office_address %}
     <div class="sidebar-box" style="margin-bottom:1.5rem;">
-      <div class="sidebar-box-head"><i class="bi bi-geo-alt-fill me-2" style="color:var(--green-700);"></i>রেজিস্টার্ড অফিস</div>
+      <div class="sidebar-box-head"><i class="bi bi-geo-alt-fill me-2" style="color:var(--green-700);"></i>{% if site.is_registered %}রেজিস্টার্ড অফিস{% else %}অফিস{% endif %}</div>
       <div class="sidebar-box-body">
-        <p style="color:var(--gray-700); line-height:1.8; margin:0;">{{ contact_info.registered_office }}</p>
+        <p style="color:var(--gray-700); line-height:1.8; margin:0;">{{ site.office_address|linebreaksbr }}</p>
       </div>
     </div>
+    {% endif %}
 
+    {% if site.contact_phone or site.contact_email %}
     <div class="card-grid card-grid-2" style="margin-bottom:1.5rem;">
+      {% if site.contact_phone %}
       <div class="sidebar-box" style="margin-bottom:0;">
         <div class="sidebar-box-body" style="text-align:center;">
           <i class="bi bi-telephone-fill" style="font-size:1.5rem; color:var(--green-700);"></i>
           <div style="color:var(--gray-500); font-size:.8rem; margin-top:.5rem;">ফোন</div>
-          <div style="color:var(--gray-900); font-weight:700;">{{ contact_info.phone }}</div>
+          <a href="tel:{{ site.contact_phone|cut:' ' }}" style="color:var(--gray-900); font-weight:700;">{{ site.contact_phone }}</a>
         </div>
       </div>
+      {% endif %}
+      {% if site.contact_email %}
       <div class="sidebar-box" style="margin-bottom:0;">
         <div class="sidebar-box-body" style="text-align:center;">
           <i class="bi bi-envelope-fill" style="font-size:1.5rem; color:var(--green-700);"></i>
           <div style="color:var(--gray-500); font-size:.8rem; margin-top:.5rem;">ইমেইল</div>
-          <div style="color:var(--gray-900); font-weight:700;">{{ contact_info.email }}</div>
+          <a href="mailto:{{ site.contact_email }}" style="color:var(--gray-900); font-weight:700;">{{ site.contact_email }}</a>
         </div>
       </div>
+      {% endif %}
     </div>
+    {% endif %}
 
+    {% if site.whatsapp_number %}
+    <div class="sidebar-box" style="margin-bottom:1.5rem;">
+      <div class="sidebar-box-head"><i class="bi bi-whatsapp me-2" style="color:var(--green-700);"></i>WhatsApp</div>
+      <div class="sidebar-box-body"><p style="color:var(--gray-700); margin:0;">{{ site.whatsapp_number }}</p></div>
+    </div>
+    {% endif %}
+
+    {% if site.office_hours %}
     <div class="sidebar-box" style="margin-bottom:1.5rem;">
       <div class="sidebar-box-head"><i class="bi bi-clock-fill me-2" style="color:var(--green-700);"></i>অফিস সময়</div>
       <div class="sidebar-box-body">
-        <p style="color:var(--gray-700); margin:0;">{{ contact_info.office_hours }}</p>
+        <p style="color:var(--gray-700); margin:0;">{{ site.office_hours }}</p>
       </div>
     </div>
+    {% endif %}
 
+    {% if site.facebook_url or site.youtube_url %}
     <div class="sidebar-box">
       <div class="sidebar-box-head"><i class="bi bi-share-fill me-2" style="color:var(--green-700);"></i>সোশ্যাল মিডিয়া</div>
-      <div class="sidebar-box-body">
-        <p style="color:var(--gray-700); margin:0;">{{ contact_info.facebook }}</p>
+      <div class="sidebar-box-body" style="display:flex; gap:1rem; flex-wrap:wrap;">
+        {% if site.facebook_url %}<a href="{{ site.facebook_url }}" target="_blank" rel="noopener" style="color:var(--green-700); font-weight:600;"><i class="bi bi-facebook me-1"></i>Facebook</a>{% endif %}
+        {% if site.youtube_url %}<a href="{{ site.youtube_url }}" target="_blank" rel="noopener" style="color:var(--green-700); font-weight:600;"><i class="bi bi-youtube me-1"></i>YouTube</a>{% endif %}
       </div>
     </div>
+    {% endif %}
+
+    {% if not site.office_address and not site.contact_phone and not site.contact_email and not site.facebook_url %}
+    <div class="sidebar-box"><div class="sidebar-box-body" style="text-align:center; color:var(--gray-500);">
+      যোগাযোগের তথ্য শীঘ্রই যোগ করা হবে।
+    </div></div>
+    {% endif %}
 
   </div>
 </section>

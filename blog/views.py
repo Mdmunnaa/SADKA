@@ -1,3 +1,5 @@
+from urllib.parse import quote
+
 from django.shortcuts import render, get_object_or_404, redirect
 from django.http import Http404
 from django.urls import reverse
@@ -13,7 +15,7 @@ from config.spam_protection import is_bot_submission, is_rate_limited
 def _pick_cta_campaign():
     """Site-wide fallback used only on the blog LIST page (general, not tied
     to any specific article) — picks the most urgent/featured active campaign."""
-    return Campaign.objects.filter(status__in=['urgent', 'active']) \
+    return Campaign.objects.accepting_donations() \
         .order_by('-is_featured', '-created_at').first()
 
 
@@ -22,7 +24,7 @@ def blog_list(request):
 
     category_slug = request.GET.get('category')
     tag_slug = request.GET.get('tag')
-    search = request.GET.get('q')
+    search = request.GET.get('q', '').strip()[:100]
 
     selected_category = None
     selected_tag = None
@@ -85,7 +87,7 @@ def blog_detail(request, slug):
     if request.method == 'POST':
         if not request.user.is_authenticated:
             messages.error(request, 'মন্তব্য করতে হলে আগে লগইন করুন।')
-            return redirect(f"{reverse('donor_login')}?next={request.path}")
+            return redirect(f"{reverse('donor_login')}?next={quote(request.path)}")
 
         if is_bot_submission(request):
             return redirect('blog_detail', slug=post.slug)
@@ -115,7 +117,7 @@ def blog_detail(request, slug):
     # were never meant to fundraise. If there's no related campaign, the
     # template shows "other posts" suggestions in that slot instead.
     cta_campaign = post.related_campaign if (
-        post.related_campaign and post.related_campaign.status in ('active', 'urgent')
+        post.related_campaign and post.related_campaign.is_accepting_donations
     ) else None
 
     comments = post.comments.filter(is_approved=True).select_related('user', 'user__donor_profile')

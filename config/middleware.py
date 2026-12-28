@@ -69,6 +69,10 @@ class GeoDefaultLanguageMiddleware:
                 cookie_name,
                 detected_lang,
                 max_age=365 * 24 * 60 * 60,
+                path=settings.LANGUAGE_COOKIE_PATH,
+                secure=settings.LANGUAGE_COOKIE_SECURE,
+                httponly=settings.LANGUAGE_COOKIE_HTTPONLY,
+                samesite=settings.LANGUAGE_COOKIE_SAMESITE,
             )
 
         return response

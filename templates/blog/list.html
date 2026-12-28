@@ -79,7 +79,7 @@
           <div class="c-footer">
             <span class="c-donors"><i class="bi bi-person"></i> {{ post.author_name }}</span>
             <div class="c-actions">
-              {% if post.related_campaign %}
+              {% if post.related_campaign and post.related_campaign.is_accepting_donations %}
               <button class="btn-donate-card"
                 data-donate-trigger
                 data-slug="{{ post.related_campaign.slug }}"

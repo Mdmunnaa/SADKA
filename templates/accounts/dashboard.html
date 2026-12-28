@@ -15,9 +15,12 @@
         <a href="{% url 'donor_profile_edit' %}" class="btn-hero-ghost" style="font-size:.85rem; padding:.5rem 1.1rem;">
           <i class="bi bi-pencil"></i> প্রোফাইল এডিট
         </a>
-        <a href="{% url 'donor_logout' %}" class="btn-hero-ghost" style="font-size:.85rem; padding:.5rem 1.1rem; border-color:rgba(255,100,100,.4); color:rgba(255,180,180,.9);">
-          <i class="bi bi-box-arrow-right"></i> লগআউট
-        </a>
+        <form method="post" action="{% url 'donor_logout' %}" style="margin:0;">
+          {% csrf_token %}
+          <button type="submit" class="btn-hero-ghost" style="font-size:.85rem; padding:.5rem 1.1rem; border-color:rgba(255,100,100,.4); color:rgba(255,180,180,.9); background:transparent; cursor:pointer;">
+            <i class="bi bi-box-arrow-right"></i> লগআউট
+          </button>
+        </form>
       </div>
     </div>
   </div>
@@ -25,6 +28,16 @@
 
 <section class="sec" style="background:var(--gray-50);">
   <div class="container">
+
+    {% if not profile.email_verified %}
+    <div class="alert-green" style="display:flex; align-items:center; justify-content:space-between; gap:1rem; flex-wrap:wrap; margin-bottom:1.5rem; background:#fffbeb; border-color:#fcd34d; color:#92400e;">
+      <span><i class="bi bi-envelope-exclamation me-1"></i>আপনার ইমেইল ({{ user.email }}) এখনো যাচাই হয়নি। যাচাই করলে এই ইমেইল দিয়ে লগইন ছাড়া করা আগের দানগুলোও এখানে দেখাবে।</span>
+      <form method="post" action="{% url 'resend_verification' %}" style="margin:0;">
+        {% csrf_token %}
+        <button type="submit" class="btn-donate-card" style="white-space:nowrap;">যাচাই লিংক আবার পাঠান</button>
+      </form>
+    </div>
+    {% endif %}
 
     <!-- STATS -->
     <div class="card-grid card-grid-3" style="margin-bottom:2rem;">
@@ -68,7 +81,8 @@
                   {{ d.get_payment_method_display }} ·
                   {{ d.created_at|date:"d M Y" }} ·
                   {% if d.is_verified %}<span style="color:var(--green-700); font-weight:600;">যাচাই হয়েছে</span>
-                  {% else %}<span style="color:#d97706;">যাচাই বাকি</span>{% endif %}
+                  {% elif d.status == 'pending' %}<span style="color:#d97706;">যাচাই বাকি</span>
+                  {% else %}<span style="color:var(--gray-500);">{{ d.get_status_display }}</span>{% endif %}
                 </div>
               </div>
               <div style="display:flex; align-items:center; gap:.6rem; flex-shrink:0;">
@@ -152,6 +166,10 @@
             <a href="{% url 'zakat_calculator' %}"
                style="display:flex; align-items:center; justify-content:center; gap:.4rem; padding:.6rem; border:1.5px solid var(--gray-300); border-radius:var(--radius-sm); color:var(--gray-700); font-size:.85rem; font-weight:600;">
               <i class="bi bi-calculator"></i> যাকাত হিসাব
+            </a>
+            <a href="{% url 'delete_account' %}"
+               style="display:flex; align-items:center; justify-content:center; gap:.4rem; padding:.5rem; color:var(--gray-400); font-size:.78rem;">
+              <i class="bi bi-trash"></i> অ্যাকাউন্ট মুছে ফেলুন
             </a>
             {% if not volunteer %}
             <a href="{% url 'volunteer_signup' %}"

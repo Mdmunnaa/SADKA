@@ -61,7 +61,8 @@ def _fmt_amount(value):
 
 def generate_share_card(donation, show_amount=False):
     """
-    donation: a verified Donation instance (select_related('campaign') recommended).
+    donation: a Donation (select_related('campaign') recommended). Cards for
+        donations not yet verified carry a "যাচাই চলছে" badge.
     show_amount: whether to show this donor's own amount — off by default,
         since publicly broadcasting exactly how much someone gave can feel
         exposing; the campaign-wide progress is shown either way.
@@ -93,17 +94,32 @@ def generate_share_card(donation, show_amount=False):
         [CARD_SIZE // 2 - circle_r, circle_cy - circle_r, CARD_SIZE // 2 + circle_r, circle_cy + circle_r],
         fill=WHITE,
     )
-    check_font = _font(90)
     cx, cy = CARD_SIZE // 2, circle_cy
     draw.line([(cx - 32, cy + 2), (cx - 8, cy + 26), (cx + 34, cy - 28)], fill=GREEN, width=14, joint='curve')
 
-    headline = f"{donation.display_name} দান করেছেন"
+    name = donation.display_name
+    while _text_width(f"{name} দান করেছেন", 46) > CARD_SIZE - 120 and len(name) > 4:
+        name = name[:-2]
+    if name != donation.display_name:
+        name = name.rstrip() + '…'
+    headline = f"{name} দান করেছেন"
     _text(draw, (CARD_SIZE // 2, 340), headline, 46, WHITE, anchor='mm')
+
+    if not donation.is_verified:
+        # Not yet checked by an admin — say so on the image itself, so a
+        # pending (or fake) pledge can't be passed off as a confirmed gift.
+        badge = "যাচাই চলছে"
+        bw = _text_width(badge, 26) + 48
+        draw.rounded_rectangle(
+            [CARD_SIZE // 2 - bw // 2, 374, CARD_SIZE // 2 + bw // 2, 410],
+            radius=18, fill=(254, 243, 199),
+        )
+        _text(draw, (CARD_SIZE // 2, 392), badge, 24, (146, 64, 14), anchor='mm')
 
     # ── BODY ──
     pad = 60
     card_top = header_h - 40
-    card_h = 220
+
 
     # Campaign name card
     draw.rounded_rectangle(

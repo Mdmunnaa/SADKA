@@ -18,8 +18,10 @@ amounts, dates) is still drawn as normal PDF text — cheaper and crisper.
 """
 from io import BytesIO
 import re
+from xml.sax.saxutils import escape
 
 from django.conf import settings
+from django.utils import timezone
 from PIL import Image as PILImage, ImageDraw, ImageFont
 
 from reportlab.lib.pagesizes import A4
@@ -30,7 +32,7 @@ from reportlab.platypus import (
     Image as RLImage,
 )
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-from reportlab.lib.enums import TA_CENTER, TA_RIGHT, TA_LEFT
+from reportlab.lib.enums import TA_CENTER
 
 
 # Brand colours
@@ -90,11 +92,15 @@ def _render_unicode_text_image(text, font_size=10, color_rgb=(17, 24, 39), max_w
 
 def _cell(text, style, color_rgb=(17, 24, 39)):
     """Table-cell flowable: plain ASCII -> normal Paragraph (crisp PDF text),
-    anything with Bengali/non-ASCII characters -> rasterized image (correct shaping)."""
+    anything with Bengali/non-ASCII characters -> rasterized image (correct shaping).
+
+    The text is XML-escaped first: reportlab's Paragraph understands markup,
+    so a donor-typed reference like "a<b" used to crash the receipt, and
+    "<img src=...>" made reportlab try to open files/URLs on the server."""
     text = '' if text is None else str(text)
     if _contains_non_ascii(text):
         return _render_unicode_text_image(text, font_size=style.fontSize, color_rgb=color_rgb)
-    return Paragraph(text, style)
+    return Paragraph(escape(text), style)
 
 
 def generate_receipt_pdf(donation):
@@ -144,11 +150,15 @@ def generate_receipt_pdf(donation):
         textColor=GRAY, alignment=TA_CENTER,
     )
 
+    from core.models import SiteSettings
+    site = SiteSettings.load()
+    org_name = site.org_name_en or 'Sohay.bd'
+
     story = []
 
     # ── HEADER ──
-    story.append(Paragraph("Sohay.bd", title_style))
-    story.append(Paragraph(f"Donation Receipt | {settings.SITE_DOMAIN}", subtitle_style))
+    story.append(_cell(org_name, title_style, color_rgb=(21, 128, 61)))
+    story.append(Paragraph(escape(f"Donation Receipt | {settings.SITE_DOMAIN}"), subtitle_style))
     story.append(HRFlowable(width='100%', thickness=2, color=GREEN, spaceAfter=10))
 
     # ── RECEIPT ID + DATE ──
@@ -157,7 +167,7 @@ def generate_receipt_pdf(donation):
             Paragraph("Receipt No.", label_style),
             Paragraph(f"#{donation.pk:06d}", value_style),
             Paragraph("Date", label_style),
-            Paragraph(donation.created_at.strftime('%d %b %Y'), value_style),
+            Paragraph(timezone.localtime(donation.created_at).strftime('%d %b %Y'), value_style),
         ]
     ]
     receipt_table = Table(receipt_data, colWidths=['20%','30%','15%','35%'])
@@ -190,6 +200,8 @@ def generate_receipt_pdf(donation):
         ['Reference',       donation.payment_reference or '—'],
         ['Status',          'Verified'],
     ]
+    if donation.verified_at:
+        rows.append(['Verified On', timezone.localtime(donation.verified_at).strftime('%d %b %Y')])
     if donation.donor_email:
         rows.insert(1, ['Email', donation.donor_email])
 
@@ -222,11 +234,14 @@ def generate_receipt_pdf(donation):
             fontSize=11, leading=14, fontName='Helvetica-Bold',
             textColor=GREEN, alignment=TA_CENTER, spaceAfter=4)
     ))
-    story.append(Paragraph(
-        "This is a computer-generated receipt and does not require a signature.\n"
-        f"For queries: sohay@example.com | {settings.SITE_DOMAIN}",
-        note_style,
-    ))
+    footer = "This is a computer-generated receipt and does not require a signature."
+    contact = " | ".join(x for x in [site.contact_email, site.contact_phone, settings.SITE_DOMAIN] if x)
+    story.append(Paragraph(escape(footer), note_style))
+    if contact:
+        story.append(Paragraph(escape(f"For queries: {contact}"), note_style))
+    if site.is_registered:
+        reg = f"{site.trust_name or org_name} — Registration No. {site.registration_no}"
+        story.append(_cell(reg, note_style, color_rgb=(107, 114, 128)))
 
     doc.build(story)
     buf.seek(0)

@@ -23,6 +23,8 @@ from abc import ABC, abstractmethod
 
 
 class PaymentGateway(ABC):
+    #: short id stored on Donation.gateway and used in callback URLs
+    name = 'base'
 
     @abstractmethod
     def is_configured(self):
@@ -55,10 +57,14 @@ class PaymentGateway(ABC):
 
         Returns a dict:
           {'success': bool, 'donation': Donation|None,
-           'gateway_txn_id': str, 'amount': Decimal|None, 'raw': dict}
+           'gateway_txn_id': str, 'gateway_val_id': str|None,
+           'amount': Decimal|None, 'raw': dict}
 
-        The calling view uses this to mark the Donation verified (or not)
-        and show the right page — it never parses gateway-specific
-        field names itself.
+        `success` must only be True after a server-to-server check with the
+        gateway confirmed: the payment is complete, its transaction id is
+        THIS donation's, and the currency is BDT. `gateway_val_id` is the
+        gateway's unique id for that payment (stored unique, so one payment
+        can never verify two donations). The calling view additionally
+        checks that `amount` equals the pledged amount.
         """
         ...

@@ -1,6 +1,7 @@
 from django.contrib import admin
 from django.utils.html import format_html
-from .models import Campaign, Category, CampaignUpdate, Comment
+
+from .models import Campaign, CampaignUpdate, Category, Comment, Expense, Volunteer
 
 
 @admin.register(Category)
@@ -21,6 +22,13 @@ class CampaignUpdateInline(admin.TabularInline):
     image_preview.short_description = "প্রিভিউ"
 
 
+class ExpenseInline(admin.TabularInline):
+    model = Expense
+    extra = 0
+    fields = ['spent_on', 'title', 'amount', 'receipt_image', 'is_public']
+    show_change_link = True
+
+
 @admin.register(Campaign)
 class CampaignAdmin(admin.ModelAdmin):
     list_display = ['thumbnail', 'title', 'translation_status', 'category', 'status', 'target_amount', 'raised_amount', 'progress_percent', 'is_featured', 'created_at']
@@ -28,9 +36,11 @@ class CampaignAdmin(admin.ModelAdmin):
     list_filter = ['status', 'category', 'is_featured']
     search_fields = ['title', 'description']
     list_editable = ['status', 'is_featured']
-    prepopulated_fields = {'slug': ('title',)}
-    inlines = [CampaignUpdateInline]
-    readonly_fields = ['raised_amount', 'created_at', 'updated_at', 'image_preview_large']
+    # NOTE: no prepopulated_fields for slug — Django admin's JavaScript
+    # strips Bengali vowel signs ("রহিমের চিকিৎসা" -> "রহমর-চকৎস"). Leave the
+    # slug blank and Campaign.save() builds a correct Bengali slug.
+    inlines = [CampaignUpdateInline, ExpenseInline]
+    readonly_fields = ['raised_amount', 'spent_summary', 'created_at', 'updated_at', 'image_preview_large']
     actions = ['translate_to_english']
 
     fieldsets = (
@@ -46,12 +56,40 @@ class CampaignAdmin(admin.ModelAdmin):
             'description': 'এই ফিল্ডগুলো "Translate to English" action দিয়ে স্বয়ংক্রিয়ভাবে পূরণ হয়। চাইলে সরাসরি এডিটও করতে পারবেন।'
         }),
         ('অর্থ সংক্রান্ত', {
-            'fields': ('target_amount', 'raised_amount', 'deadline')
+            'fields': ('target_amount', 'raised_amount', 'spent_summary', 'deadline')
         }),
         ('পেমেন্ট নম্বর', {
             'fields': ('bkash_number', 'nagad_number', 'rocket_number')
         }),
     )
+
+    def get_changeform_initial_data(self, request):
+        # New campaigns start with the organisation's default payment numbers
+        # (set once in সাইট সেটিংস).
+        initial = super().get_changeform_initial_data(request)
+        from core.models import SiteSettings
+        site = SiteSettings.load()
+        initial.setdefault('bkash_number', site.default_bkash_number)
+        initial.setdefault('nagad_number', site.default_nagad_number)
+        initial.setdefault('rocket_number', site.default_rocket_number)
+        return initial
+
+    def save_formset(self, request, form, formset, change):
+        instances = formset.save(commit=False)
+        for obj in instances:
+            if isinstance(obj, Expense) and not obj.created_by_id:
+                obj.created_by = request.user
+            obj.save()
+        for obj in formset.deleted_objects:
+            obj.delete()
+        formset.save_m2m()
+
+    @admin.display(description='খরচ / অবশিষ্ট')
+    def spent_summary(self, obj):
+        if not obj.pk:
+            return '—'
+        spent = obj.total_spent
+        return f"খরচ ৳{spent:,.0f} · অবশিষ্ট ৳{obj.raised_amount - spent:,.0f}"
 
     def thumbnail(self, obj):
         if obj.image:
@@ -104,43 +142,78 @@ class CommentAdmin(admin.ModelAdmin):
     message_short.short_description = "মন্তব্য"
 
 
-from .models import Volunteer
+@admin.register(Expense)
+class ExpenseAdmin(admin.ModelAdmin):
+    list_display = ['spent_on', 'campaign', 'title', 'amount', 'has_receipt', 'is_public', 'created_by']
+    list_filter = ['is_public', 'campaign']
+    search_fields = ['title', 'note', 'campaign__title']
+    date_hierarchy = 'spent_on'
+    list_select_related = ['campaign', 'created_by']
+
+    @admin.display(boolean=True, description='রশিদ')
+    def has_receipt(self, obj):
+        return bool(obj.receipt_image)
+
+    def save_model(self, request, obj, form, change):
+        if not obj.created_by_id:
+            obj.created_by = request.user
+        super().save_model(request, obj, form, change)
+
 
 @admin.register(Volunteer)
 class VolunteerAdmin(admin.ModelAdmin):
     list_display = ['name', 'phone', 'volunteer_id', 'profession', 'address_short', 'status', 'created_at']
     list_filter = ['status']
-    search_fields = ['name', 'phone', 'nid', 'email', 'volunteer_id']
     list_editable = ['status']
-    readonly_fields = ['created_at', 'volunteer_id', 'approved_at', 'photo_preview', 'user']
     ordering = ['-created_at']
 
-    fieldsets = (
-        ('ব্যক্তিগত তথ্য', {
-            'fields': ('user', 'name', 'phone', 'email', 'profession', 'address', 'nid')
-        }),
-        ('ছবি (ID card ও verify পেজে দেখাবে)', {
-            'fields': ('photo', 'photo_preview'),
-        }),
-        ('আবেদন', {
-            'fields': ('why_volunteer',)
-        }),
-        ('অ্যাডমিন সিদ্ধান্ত', {
-            'fields': ('status', 'note', 'created_at', 'approved_at', 'volunteer_id'),
-            'description': 'Status "অনুমোদিত" করে সেভ করলে Volunteer ID স্বয়ংক্রিয়ভাবে তৈরি হবে। '
-                           'ID card এ ছবি দেখাতে চাইলে অনুমোদনের আগে/সাথে ছবি আপলোড করুন।',
-        }),
-    )
+    def _can_see_nid(self, request):
+        return request.user.has_perm('campaigns.view_volunteer_nid')
 
+    def get_search_fields(self, request):
+        fields = ['name', 'phone', 'email', 'volunteer_id']
+        if self._can_see_nid(request):
+            fields.append('nid')
+        return fields
+
+    def get_readonly_fields(self, request, obj=None):
+        ro = ['created_at', 'volunteer_id', 'approved_at', 'photo_preview', 'user']
+        if not self._can_see_nid(request):
+            ro.append('nid_masked')
+        return ro
+
+    def get_fieldsets(self, request, obj=None):
+        nid_field = 'nid' if self._can_see_nid(request) else 'nid_masked'
+        return (
+            ('ব্যক্তিগত তথ্য', {
+                'fields': ('user', 'name', 'phone', 'email', 'profession', 'address', nid_field)
+            }),
+            ('ছবি (ID card ও verify পেজে দেখাবে)', {
+                'fields': ('photo', 'photo_preview'),
+            }),
+            ('আবেদন', {
+                'fields': ('why_volunteer',)
+            }),
+            ('অ্যাডমিন সিদ্ধান্ত', {
+                'fields': ('status', 'note', 'created_at', 'approved_at', 'volunteer_id'),
+                'description': 'Status "অনুমোদিত" করে সেভ করলে Volunteer ID স্বয়ংক্রিয়ভাবে তৈরি হবে। '
+                               'ID card এ ছবি দেখাতে চাইলে অনুমোদনের আগে/সাথে ছবি আপলোড করুন।',
+            }),
+        )
+
+    @admin.display(description='NID')
+    def nid_masked(self, obj):
+        return f"{obj.masked_nid}  (পুরো নম্বর দেখার অনুমতি নেই)"
+
+    @admin.display(description='ঠিকানা')
     def address_short(self, obj):
         return obj.address[:40] + '…' if len(obj.address) > 40 else obj.address
-    address_short.short_description = 'ঠিকানা'
 
+    @admin.display(description='প্রিভিউ')
     def photo_preview(self, obj):
         if obj.photo:
             return format_html('<img src="{}" style="max-width:150px;border-radius:8px;" />', obj.photo.url)
         return "(কোনো ছবি আপলোড করা হয়নি)"
-    photo_preview.short_description = 'প্রিভিউ'
 
     def save_model(self, request, obj, form, change):
         super().save_model(request, obj, form, change)

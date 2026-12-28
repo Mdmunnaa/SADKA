@@ -1,0 +1,19 @@
+{% extends 'base.html' %}
+{% block title %}ইমেইল যাচাই — {{ site.org_name|default:"সহায়.bd" }}{% endblock %}
+{% block content %}
+{% include 'accounts/_card_start.html' %}
+  <div style="text-align:center;">
+    {% if ok %}
+      <div style="font-size:2rem;margin-bottom:.5rem;">✅</div>
+      <h2 style="font-weight:800;font-size:1.3rem;">ইমেইল যাচাই হয়েছে</h2>
+      <p style="color:var(--gray-500);font-size:.9rem;margin-bottom:1.25rem;">
+        {% if claimed %}এই ইমেইল দিয়ে আগে করা {{ claimed }} টি দান আপনার ড্যাশবোর্ডে যুক্ত হয়েছে।{% else %}ধন্যবাদ!{% endif %}
+      </p>
+      <a href="{% url 'donor_dashboard' %}" class="btn-big-donate" style="font-size:.95rem;">ড্যাশবোর্ডে যান</a>
+    {% else %}
+      <h2 style="font-weight:800;font-size:1.3rem;">লিংকটি কাজ করছে না</h2>
+      <p style="color:var(--gray-500);font-size:.9rem;">লিংকের মেয়াদ শেষ বা আগেই ব্যবহার হয়েছে। লগইন করে ড্যাশবোর্ড থেকে নতুন লিংক চাইতে পারবেন।</p>
+    {% endif %}
+  </div>
+{% include 'accounts/_card_end.html' %}
+{% endblock %}

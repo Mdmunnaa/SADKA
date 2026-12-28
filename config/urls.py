@@ -1,20 +1,47 @@
-from django.contrib import admin
-from django.urls import path, include, register_converter
-from django.conf import settings
-from django.conf.urls.static import static
-from django.contrib.sitemaps.views import sitemap
-from django.views.generic import TemplateView
-from campaigns.sitemaps import CampaignSitemap, StaticViewSitemap
-from blog.sitemaps import BlogSitemap
-from campaigns.dashboard_views import admin_dashboard, audit_report
-from campaigns.converters import UnicodeSlugConverter
+from functools import wraps
 
-# Register the Unicode-aware slug converter once, before any app urls (which use it) are included.
+from django.conf import settings
+from django.contrib import admin, messages
+from django.contrib.sitemaps.views import sitemap
+from django.urls import include, path, re_path, register_converter
+from django.views.generic import TemplateView
+from django.views.static import serve as static_serve
+
+from blog.sitemaps import BlogSitemap
+from campaigns.converters import UnicodeSlugConverter
+from campaigns.dashboard_views import admin_dashboard, audit_report
+from campaigns.sitemaps import CampaignSitemap, StaticViewSitemap
+
+# Registered once, here, before any app urls (which use it) are included.
 register_converter(UnicodeSlugConverter, 'uslug')
 
 admin.site.site_header = "সহায় - Admin Panel"
 admin.site.site_title = "সহায় Admin"
 admin.site.index_title = "ড্যাশবোর্ড"
+
+
+def _rate_limited_admin_login(view):
+    """Same failed-login limits as the donor login (per IP and per username),
+    so the admin password can't be guessed by brute force."""
+    from accounts.views import login_attempt_blocked, record_failed_login
+
+    @wraps(view)
+    def wrapper(request, *args, **kwargs):
+        if request.method == 'POST':
+            username = request.POST.get('username', '')
+            if login_attempt_blocked(request, username):
+                messages.error(request, 'অনেকবার ভুল চেষ্টা হয়েছে। ১৫ মিনিট পর আবার চেষ্টা করুন।')
+                request.method = 'GET'  # just show the login form again
+                return view(request, *args, **kwargs)
+            response = view(request, *args, **kwargs)
+            if response.status_code != 302:  # login failed (form re-rendered)
+                record_failed_login(request, username)
+            return response
+        return view(request, *args, **kwargs)
+    return wrapper
+
+
+admin.site.login = _rate_limited_admin_login(admin.site.login)
 
 sitemaps = {
     'campaigns': CampaignSitemap,
@@ -23,7 +50,7 @@ sitemaps = {
 }
 
 urlpatterns = [
-    path('admin/', admin.site.urls),
+    path(settings.ADMIN_URL, admin.site.urls),
     path('i18n/', include('django.conf.urls.i18n')),
     path('ckeditor5/', include('django_ckeditor_5.urls')),
     path('dashboard/', admin_dashboard, name='admin_dashboard'),
@@ -34,7 +61,14 @@ urlpatterns = [
     path('', include('campaigns.urls')),
     path('', include('donations.urls')),
     path('', include('blog.urls')),
-] + static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+]
+
+# Uploaded files. Prefer letting nginx/Apache/the host serve /media/ (see
+# README); SERVE_MEDIA=True makes Django do it on hosts with no such option.
+if settings.SERVE_MEDIA:
+    urlpatterns += [
+        re_path(r'^media/(?P<path>.*)$', static_serve, {'document_root': settings.MEDIA_ROOT}),
+    ]
 
 handler404 = 'campaigns.views.custom_404'
 handler500 = 'campaigns.views.custom_500'

@@ -10,7 +10,7 @@
       </div>
       <div style="display:flex; gap:1rem; flex-wrap:wrap; align-items:center;">
         <a href="{% url 'audit_report' %}" class="link-all"><i class="bi bi-file-earmark-pdf"></i> অডিট রিপোর্ট (PDF)</a>
-        <a href="/admin/" class="link-all"><i class="bi bi-gear"></i> পুরো Admin Panel</a>
+        <a href="{% url 'admin:index' %}" class="link-all"><i class="bi bi-gear"></i> পুরো Admin Panel</a>
       </div>
     </div>
 
@@ -64,7 +64,7 @@
             </div>
             {% endfor %}
             <div style="padding:.85rem 1.15rem;">
-              <a href="/admin/donations/donation/?is_verified__exact=0" class="link-all">সব যাচাই করুন <i class="bi bi-arrow-right"></i></a>
+              <a href="{% url 'admin:donations_donation_changelist' %}?status__exact=pending" class="link-all">সব যাচাই করুন <i class="bi bi-arrow-right"></i></a>
             </div>
           {% else %}
           <div class="empty-state" style="padding:2rem 0;">

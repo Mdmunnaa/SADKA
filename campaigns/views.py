@@ -1,14 +1,20 @@
-from django.shortcuts import render, get_object_or_404, redirect
-from django.db.models import Q, Sum, Count
-from django.core.paginator import Paginator
-from django.contrib.auth.decorators import login_required, user_passes_test
+from urllib.parse import quote
+
 from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.core.cache import cache
+from django.core.paginator import Paginator
+from django.db import IntegrityError, transaction
+from django.db.models import Count, Q, Sum
+from django.http import Http404, HttpResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.template import loader
 from django.urls import reverse
-from django.utils import timezone
-from datetime import timedelta
-from .models import Campaign, Category, Comment
+
 from config.spam_protection import is_bot_submission, is_rate_limited
 from donations.models import Donation
+
+from .models import Campaign, Category, Comment, donor_identity
 
 
 def custom_404(request, exception=None):
@@ -16,25 +22,35 @@ def custom_404(request, exception=None):
 
 
 def custom_500(request):
-    return render(request, '500.html', status=500)
+    # Rendered WITHOUT the request context on purpose: if the error was the
+    # database being down, context processors (which query it) would fail
+    # again inside the error page itself.
+    return HttpResponse(loader.render_to_string('500.html'), status=500)
+
+
+def _site_stats():
+    """Homepage counters — cached for 5 minutes (they're the same for everyone)."""
+    stats = cache.get('home:stats')
+    if stats is None:
+        verified = Donation.objects.filter(is_verified=True)
+        stats = {
+            'total_raised': verified.aggregate(t=Sum('amount'))['t'] or 0,
+            'total_donors': verified.aggregate(n=Count(donor_identity(), distinct=True))['n'] or 0,
+            'total_campaigns': Campaign.objects.exclude(status='paused').count(),
+            'completed_campaigns': Campaign.objects.filter(status='completed').count(),
+        }
+        cache.set('home:stats', stats, 300)
+    return stats
 
 
 def home(request):
-    featured = Campaign.objects.filter(status__in=['active', 'urgent'], is_featured=True)[:3]
-    urgent = Campaign.objects.filter(status='urgent').order_by('-created_at')[:4]
-    active = Campaign.objects.filter(status='active').order_by('-created_at')[:6]
-    completed = Campaign.objects.filter(status='completed').order_by('-created_at')[:3]
+    base = Campaign.objects.select_related('category').with_donor_counts()
+    open_now = base.accepting_donations()  # active/urgent and deadline not passed
+    featured = open_now.filter(is_featured=True)[:3]
+    urgent = open_now.filter(status='urgent').order_by('-created_at')[:4]
+    active = open_now.filter(status='active').order_by('-created_at')[:6]
+    completed = base.filter(status='completed').order_by('-created_at')[:3]
     categories = Category.objects.all()
-
-    # Stats
-    from donations.models import Donation
-    from django.db.models import Sum, Count
-    stats = {
-        'total_raised': Donation.objects.filter(is_verified=True).aggregate(t=Sum('amount'))['t'] or 0,
-        'total_donors': Donation.objects.filter(is_verified=True).count(),
-        'total_campaigns': Campaign.objects.exclude(status='paused').count(),
-        'completed_campaigns': Campaign.objects.filter(status='completed').count(),
-    }
 
     context = {
         'featured': featured,
@@ -42,26 +58,31 @@ def home(request):
         'active': active,
         'completed': completed,
         'categories': categories,
-        'stats': stats,
+        'stats': _site_stats(),
     }
     return render(request, 'campaigns/home.html', context)
 
 
 def campaign_list(request):
-    campaigns = Campaign.objects.exclude(status='paused')
+    campaigns = Campaign.objects.exclude(status='paused').select_related('category').with_donor_counts()
     categories = Category.objects.all()
 
-    # Filter
-    category_id = request.GET.get('category')
-    status = request.GET.get('status')
-    search = request.GET.get('q')
+    # Filters — anything malformed is simply ignored (bots and old links
+    # used to crash this page with e.g. ?category=abc).
+    category_id = request.GET.get('category', '')
+    category_id = category_id if category_id.isdigit() else ''
+    status = request.GET.get('status', '')
+    status = status if status in ('active', 'urgent', 'completed') else ''
+    search = request.GET.get('q', '').strip()[:100]
 
     if category_id:
         campaigns = campaigns.filter(category_id=category_id)
     if status:
         campaigns = campaigns.filter(status=status)
     if search:
-        campaigns = campaigns.filter(Q(title__icontains=search) | Q(description__icontains=search))
+        campaigns = campaigns.filter(
+            Q(title__icontains=search) | Q(description__icontains=search) | Q(title_en__icontains=search)
+        )
 
     # Dynamic SEO title/description based on active filters
     status_labels = {'urgent': 'জরুরি', 'active': 'চলমান', 'completed': 'সম্পন্ন'}
@@ -84,8 +105,7 @@ def campaign_list(request):
 
     # Pagination — 9 campaigns per page (matches 3-column grid nicely)
     paginator = Paginator(campaigns, 9)
-    page_number = request.GET.get('page')
-    page_obj = paginator.get_page(page_number)
+    page_obj = paginator.get_page(request.GET.get('page'))
 
     context = {
         'campaigns': page_obj,
@@ -101,41 +121,45 @@ def campaign_list(request):
 
 
 def campaign_detail(request, slug):
-    campaign = get_object_or_404(Campaign, slug=slug)
+    campaign = get_object_or_404(Campaign.objects.select_related('category'), slug=slug)
+    # Paused campaigns are hidden from the public (staff can still preview).
+    if campaign.status == 'paused' and not (request.user.is_authenticated and request.user.is_staff):
+        raise Http404
+
     updates = campaign.updates.all()
     recent_donors = campaign.donations.filter(is_verified=True).order_by('-created_at')[:10]
-    comments = campaign.comments.filter(is_approved=True)
-    related = Campaign.objects.filter(
-        category=campaign.category, status__in=['active', 'urgent']
-    ).exclude(pk=campaign.pk)[:3]
+    comments = campaign.comments.filter(is_approved=True).select_related('user')
+    expenses = campaign.expenses.filter(is_public=True)
+    related = Campaign.objects.accepting_donations().filter(
+        category=campaign.category
+    ).exclude(pk=campaign.pk).select_related('category')[:3]
 
     # Commenting is limited to people who have actually donated (any
-    # verified amount) to *this* campaign — turns the comment section into
-    # genuine donor testimonials instead of an open, anonymous guestbook.
+    # verified amount) to *this* campaign from their account — genuine
+    # donor testimonials instead of an open, anonymous guestbook.
     has_donated_here = False
     if request.user.is_authenticated:
         has_donated_here = Donation.objects.filter(
-            campaign=campaign, donor_email=request.user.email, is_verified=True,
+            campaign=campaign, user=request.user, is_verified=True,
         ).exists()
 
     if request.method == 'POST' and 'comment_message' in request.POST:
         if not request.user.is_authenticated:
             messages.error(request, 'মন্তব্য করতে হলে আগে লগইন করুন এবং এই ক্যাম্পেইনে দান করুন।')
-            return redirect(f"{reverse('donor_login')}?next={request.path}")
+            return redirect(f"{reverse('donor_login')}?next={quote(request.path)}")
 
         if not has_donated_here:
             messages.error(request, 'এই ক্যাম্পেইনে মন্তব্য করতে হলে আগে এখানে দান করতে হবে (যেকোনো পরিমাণ)।')
             return redirect('campaign_detail', slug=slug)
 
         if is_bot_submission(request):
-            # Pretend it worked — never tell a bot *why* it failed, or it
-            # just adapts. A genuine visitor never sees this branch at all.
+            # Pretend it worked — never tell a bot *why* it failed.
             return redirect('campaign_detail', slug=slug)
         if is_rate_limited(request, 'campaign_comment', limit=5, window_seconds=600):
             messages.error(request, 'একটু পর আবার চেষ্টা করুন — অনেকগুলো মন্তব্য একসাথে জমা হয়েছে।')
             return redirect('campaign_detail', slug=slug)
 
-        message_text = request.POST.get('comment_message', '').strip()
+        message_text = request.POST.get('comment_message', '').strip()[:1000]
         if message_text:
             donor_profile = getattr(request.user, 'donor_profile', None)
             display_name = (
@@ -143,7 +167,7 @@ def campaign_detail(request, slug):
                 or request.user.get_full_name()
                 or request.user.username
             )
-            Comment.objects.create(campaign=campaign, user=request.user, name=display_name, message=message_text)
+            Comment.objects.create(campaign=campaign, user=request.user, name=display_name[:100], message=message_text)
             messages.success(request, 'আপনার মন্তব্য যুক্ত হয়েছে। জাযাকাল্লাহ খায়রান!')
         else:
             messages.error(request, 'মন্তব্য খালি রাখা যাবে না।')
@@ -154,6 +178,8 @@ def campaign_detail(request, slug):
         'updates': updates,
         'recent_donors': recent_donors,
         'comments': comments,
+        'expenses': expenses,
+        'total_spent': campaign.total_spent,
         'related': related,
         'has_donated_here': has_donated_here,
     }
@@ -262,7 +288,7 @@ def privacy(request):
 def faq(request):
     faqs = [
         {'q': 'আপনারা অ্যাকাউন্টের হিসাব বা অডিট কীভাবে করেন?',
-         'a': 'আমরা প্রতিটি ক্যাম্পেইনের ফান্ড কালেকশন এবং খরচের রিয়েল-টাইম আপডেট ওয়েবসাইটে প্রকাশ করি। সকল প্রকার খরচের রশিদ ও ভাউচার ওয়েবসাইটের আপডেট ট্যাবে যুক্ত করে থাকি।'},
+         'a': 'প্রতিটি ক্যাম্পেইন পাতায় যাচাইকৃত দানের মোট অঙ্ক এবং প্রতিটি খরচ রশিদ/ভাউচারের ছবিসহ "খরচের হিসাব" ট্যাবে প্রকাশ করা হয়। সার্বিক হিসাব "তহবিল ব্যবহার নীতি" পাতায় দেখা যায়।'},
         {'q': '\'সহায়.bd\' মূলত কী কী ধরনের কাজ করে?',
          'a': 'আমরা মূলত অসহায় রোগীদের চিকিৎসা সহায়তা, সুবিধাবঞ্চিত শিশুদের শিক্ষা, দুর্যোগে ত্রাণ বিতরণ, এতিমখানা ও বৃদ্ধাশ্রমে সহায়তা এবং কর্মসংস্থান তৈরির মতো সমাজকল্যাণমূলক প্রজেক্ট নিয়ে কাজ করি।'},
         {'q': 'আমি কীভাবে ভলান্টিয়ার হতে পারি?',
@@ -280,21 +306,20 @@ def faq(request):
 
 
 def volunteer_signup(request):
-    from django.urls import reverse
+    from .forms import VolunteerForm
     from .models import Volunteer
 
     if not request.user.is_authenticated:
-        # Consistent with the blog-comment login gate elsewhere on the site:
-        # volunteering is tied to the same donor account system, so a person
+        # Volunteering is tied to the same donor account system, so a person
         # can later log back in to check status / download their ID card.
         messages.info(request, 'ভলান্টিয়ার আবেদন করতে হলে আগে লগইন বা রেজিস্ট্রেশন করুন।')
-        return redirect(f"{reverse('donor_login')}?next={request.path}")
+        return redirect(f"{reverse('donor_login')}?next={quote(request.path)}")
 
-    existing = Volunteer.objects.filter(user=request.user).first()
-    if existing:
+    if Volunteer.objects.filter(user=request.user).exists():
         return redirect('volunteer_dashboard')
 
     success = False
+    form_data = {}
     if request.method == 'POST':
         if is_bot_submission(request):
             return redirect('volunteer_signup')
@@ -302,26 +327,22 @@ def volunteer_signup(request):
             messages.error(request, 'একটু পর আবার চেষ্টা করুন।')
             return redirect('volunteer_signup')
 
-        name = request.POST.get('name', '').strip()
-        phone = request.POST.get('phone', '').strip()
-        email = request.POST.get('email', '').strip()
-        profession = request.POST.get('profession', '').strip()
-        address = request.POST.get('address', '').strip()
-        nid = request.POST.get('nid', '').strip()
-        why = request.POST.get('why_volunteer', '').strip()
-
-        if name and phone and profession and address and nid:
-            Volunteer.objects.create(
-                user=request.user,
-                name=name, phone=phone, email=email,
-                profession=profession, address=address,
-                nid=nid, why_volunteer=why,
-            )
+        form = VolunteerForm(request.POST)
+        if form.is_valid():
+            try:
+                with transaction.atomic():
+                    Volunteer.objects.create(user=request.user, **form.cleaned_data)
+            except IntegrityError:
+                # Double-clicked submit: the first one already created it.
+                return redirect('volunteer_dashboard')
             success = True
         else:
-            messages.error(request, 'অনুগ্রহ করে সব তারকা (*) চিহ্নিত ঘর পূরণ করুন।')
+            form_data = request.POST
+            for errors in form.errors.values():
+                for msg in errors:
+                    messages.error(request, msg)
 
-    return render(request, 'volunteer.html', {'success': success})
+    return render(request, 'volunteer.html', {'success': success, 'form_data': form_data})
 
 
 @login_required(login_url='donor_login')
@@ -332,7 +353,7 @@ def volunteer_dashboard(request):
         return redirect('volunteer_signup')
 
     verify_url = request.build_absolute_uri(
-        f"/volunteer/verify/{volunteer.volunteer_id}/"
+        reverse('volunteer_verify', args=[volunteer.volunteer_id])
     ) if volunteer.volunteer_id else None
 
     return render(request, 'volunteer_dashboard.html', {
@@ -351,7 +372,7 @@ def volunteer_id_card_download(request):
     if not volunteer or volunteer.status != 'approved':
         raise Http404
 
-    verify_url = request.build_absolute_uri(f"/volunteer/verify/{volunteer.volunteer_id}/")
+    verify_url = request.build_absolute_uri(reverse('volunteer_verify', args=[volunteer.volunteer_id]))
     pdf_buf = generate_volunteer_id_card_pdf(volunteer, verify_url)
 
     response = HttpResponse(pdf_buf.read(), content_type='application/pdf')
@@ -366,7 +387,10 @@ def volunteer_verify(request, volunteer_id):
     Deliberately shows only name/photo/status — never phone, NID, address,
     or email, since this page is public."""
     from .models import Volunteer
-    volunteer = Volunteer.objects.filter(volunteer_id=volunteer_id).first()
+    if is_rate_limited(request, 'volunteer_verify', limit=30, window_seconds=600):
+        return HttpResponse('অনেকবার চেষ্টা হয়েছে — একটু পর আবার চেষ্টা করুন।', status=429,
+                            content_type='text/plain; charset=utf-8')
+    volunteer = Volunteer.objects.filter(volunteer_id=volunteer_id, status='approved').first()
     return render(request, 'volunteer_verify.html', {
         'volunteer': volunteer,
         'volunteer_id': volunteer_id,
@@ -374,65 +398,58 @@ def volunteer_verify(request, volunteer_id):
 
 
 # ════ TRUST/INSTITUTIONAL INFO PAGES ════
-# NOTE: these three pages are scaffolded with placeholder [বন্ধনীর] text —
-# fill in real details once Trust registration is complete. Nothing here
-# should go live with placeholder text still showing.
+# All of this information is edited in the admin panel (সাইট সেটিংস,
+# ট্রাস্টি বৃন্দ) — nothing needs a code change once the Trust registration
+# is complete. Blank fields are hidden; until a registration number is
+# entered the pages show a clear "নিবন্ধন প্রক্রিয়াধীন" notice.
 
 def trustees(request):
-    trust_info = {
-        'trust_name': '[Sohay.bd Trust]',
-        'registration_no': '[রেজিস্ট্রেশন নম্বর বসান]',
-        'registration_date': '[রেজিস্ট্রেশনের তারিখ বসান]',
-        'registered_office': '[রেজিস্টার্ড অফিসের সম্পূর্ণ ঠিকানা বসান — সাভার, ঢাকা]',
-    }
-    trustee_list = [
-        {'name': '[Trustee ১ এর নাম]', 'role': 'Chairperson / Managing Trustee', 'bio': '[সংক্ষিপ্ত পরিচিতি বসান]'},
-        {'name': '[Trustee ২ এর নাম]', 'role': 'Trustee', 'bio': '[সংক্ষিপ্ত পরিচিতি বসান]'},
-        {'name': '[Trustee ৩ এর নাম]', 'role': 'Trustee', 'bio': '[সংক্ষিপ্ত পরিচিতি বসান]'},
-    ]
+    from core.models import Trustee
     return render(request, 'trustees.html', {
-        'trust_info': trust_info,
-        'trustee_list': trustee_list,
+        'trustee_list': Trustee.objects.filter(is_active=True),
     })
 
 
 def contact(request):
-    contact_info = {
-        'registered_office': '[রেজিস্টার্ড অফিসের সম্পূর্ণ ঠিকানা বসান]',
-        'phone': '[ফোন নম্বর বসান]',
-        'email': '[ইমেইল ঠিকানা বসান]',
-        'facebook': '[Facebook পেজ লিংক বসান]',
-        'office_hours': '[অফিস সময় বসান, যেমন: রবি-বৃহস্পতি, সকাল ৯টা - বিকাল ৫টা]',
-    }
-    return render(request, 'contact.html', {'contact_info': contact_info})
+    return render(request, 'contact.html')
 
 
 def transparency(request):
+    from core.models import SiteSettings
+    from .models import Expense
+
+    site = SiteSettings.load()
+    cap = site.admin_cost_cap_percent
+    if cap is not None:
+        cap_text = (f'সংগৃহীত অর্থের সর্বোচ্চ {cap}% প্রশাসনিক ও পরিচালন খরচে (পেমেন্ট গেটওয়ে চার্জ, অফিস ভাড়া, '
+                    f'প্ল্যাটফর্ম রক্ষণাবেক্ষণ) ব্যবহৃত হয়। কমপক্ষে {100 - cap}% সরাসরি ক্যাম্পেইনের মূল উদ্দেশ্যে ব্যয় হয়।')
+    else:
+        cap_text = ('প্রশাসনিক খরচের সর্বোচ্চ সীমা ট্রাস্ট ডিড চূড়ান্ত হওয়ার সাথে সাথে এখানে প্রকাশ করা হবে। '
+                    'ততদিন প্রতিটি খরচ রশিদসহ ক্যাম্পেইন পাতার "খরচের হিসাব" অংশে প্রকাশ করা হচ্ছে।')
+
     policy_sections = [
-        {
-            'icon': 'pie-chart-fill',
-            'title': '১. তহবিল ব্যবহারের নীতি (Admin Cap)',
-            'body': 'সংগৃহীত অর্থের সর্বোচ্চ [২০%] প্রশাসনিক ও পরিচালন খরচে (পেমেন্ট গেটওয়ে চার্জ, অফিস ভাড়া, ভলান্টিয়ার সম্মানী, প্ল্যাটফর্ম রক্ষণাবেক্ষণ) ব্যবহৃত হয়। কমপক্ষে [৮০%] সরাসরি ক্যাম্পেইনের মূল উদ্দেশ্যে ব্যয় হয়। এই নীতি Trust Deed-এর ধারা ৯ অনুযায়ী নির্ধারিত।',
-        },
+        {'icon': 'pie-chart-fill', 'title': '১. তহবিল ব্যবহারের নীতি (Admin Cap)', 'body': cap_text},
         {
             'icon': 'arrow-left-right',
             'title': '২. উদ্বৃত্ত তহবিল নীতি (Surplus Fund Policy)',
             'body': 'কোনো ক্যাম্পেইনে প্রয়োজনের তুলনায় বেশি অর্থ সংগৃহীত হলে, উদ্বৃত্ত অর্থ একই ধরনের ভবিষ্যৎ ক্যাম্পেইনে অথবা সাধারণ তহবিলে ব্যবহৃত হবে।',
         },
         {
-            'icon': 'file-earmark-bar-graph-fill',
-            'title': '৩. বার্ষিক অডিট রিপোর্ট',
-            'body': '[এখানে সর্বশেষ বার্ষিক অডিট রিপোর্টের PDF লিংক/ডাউনলোড বাটন বসান — Chartered Accountant দ্বারা অডিট সম্পন্ন হওয়ার পর]',
-        },
-        {
             'icon': 'file-earmark-pdf-fill',
-            'title': '৪. ক্যাম্পেইন-ভিত্তিক হিসাব',
-            'body': 'নির্দিষ্ট কোনো ক্যাম্পেইনের বিস্তারিত আয়-ব্যয়ের হিসাব জানতে চাইলে আমাদের সাথে যোগাযোগ করুন।',
+            'title': '৩. ক্যাম্পেইন-ভিত্তিক হিসাব',
+            'body': 'প্রতিটি ক্যাম্পেইন পাতায় যাচাইকৃত দানের মোট অঙ্ক এবং খরচের তালিকা (রশিদের ছবিসহ) দেখা যায়। আরও বিস্তারিত জানতে আমাদের সাথে যোগাযোগ করুন।',
         },
     ]
-    return render(request, 'transparency.html', {'policy_sections': policy_sections})
 
+    totals = {
+        'raised': Donation.objects.filter(is_verified=True).aggregate(t=Sum('amount'))['t'] or 0,
+        'spent': Expense.objects.filter(is_public=True).aggregate(t=Sum('amount'))['t'] or 0,
+    }
+    totals['balance'] = totals['raised'] - totals['spent']
+    recent_expenses = Expense.objects.filter(is_public=True).select_related('campaign')[:10]
 
-
-
-
+    return render(request, 'transparency.html', {
+        'policy_sections': policy_sections,
+        'totals': totals,
+        'recent_expenses': recent_expenses,
+    })

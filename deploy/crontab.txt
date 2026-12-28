@@ -1,0 +1,11 @@
+# crontab -e   (VPS)  — or the host's "Cron jobs" / "Scheduled tasks" panel.
+# Paths: change /home/sohay/app to your folder.
+
+# Every day 10:00 Bangladesh time (04:00 UTC): recurring sadaqah reminders
+0 4 * * *  cd /home/sohay/app && venv/bin/python manage.py send_recurring_reminders >> var/cron.log 2>&1
+
+# Every day 03:30 Bangladesh time (21:30 UTC): database + media backup
+30 21 * * *  cd /home/sohay/app && venv/bin/python manage.py backup_site >> var/cron.log 2>&1
+
+# Weekly: remove expired login sessions
+0 22 * * 0  cd /home/sohay/app && venv/bin/python manage.py clearsessions >> var/cron.log 2>&1
