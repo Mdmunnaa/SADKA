@@ -22,13 +22,16 @@ python manage.py setup_roles
 python manage.py runserver
 ```
 
-টেস্ট চালাতে: `python manage.py test` — ৬৫টা টেস্ট আছে, সব পাস করা উচিত।
+টেস্ট চালাতে: `python manage.py test` — ৭৫টা টেস্ট আছে, সব পাস করা উচিত।
 
 ---
 
 ## ২. সার্ভারে প্রথমবার deploy
 
-যেকোনো হোস্টে মূল ধাপ একই:
+**মূল হোস্টিং: Cloudflare** (Containers + Neon Postgres + R2) — পুরো ধাপ [`cloudflare/README.md`](cloudflare/README.md)-এ।
+সেখানে `main`-এ push করলেই নতুন কোড লাইভ হয়; নিচের ধাপগুলো লাগে না।
+
+অন্য কোনো হোস্টে (VPS, cPanel, PythonAnywhere) মূল ধাপ একই:
 
 ```bash
 pip install -r requirements.txt

@@ -5,6 +5,8 @@ actually delivers it is decided by settings (SMS_BACKEND), so plugging in a
 real SMS provider later is a `.env` change, not a code change.
 
     SMS_BACKEND=console   (default) — write the SMS to the log, send nothing
+    SMS_BACKEND=smsgatewaybd — SMS Gateway BD; chosen automatically when
+                            SMS_GATEWAY_CLIENT_ID and SMS_GATEWAY_API_KEY are set
     SMS_BACKEND=http      — any provider with an HTTP API (most BD providers);
                             see core/sms/http.py and .env.example
 
@@ -20,12 +22,14 @@ from core.utils import format_bd_phone, normalize_bd_phone
 from .base import SMSResult
 from .console import ConsoleSMSBackend
 from .http import HTTPSMSBackend
+from .smsgatewaybd import SMSGatewayBDBackend
 
 logger = logging.getLogger(__name__)
 
 BACKENDS = {
     'console': ConsoleSMSBackend,
     'http': HTTPSMSBackend,
+    'smsgatewaybd': SMSGatewayBDBackend,
 }
 
 
@@ -51,8 +55,9 @@ def send_sms(phone, message, purpose=''):
     if not local:
         logger.info("Skipping SMS to invalid number %r", phone)
         return False
-    to = format_bd_phone(local, getattr(settings, 'SMS_NUMBER_FORMAT', '880'))
     backend = get_sms_backend()
+    fmt = getattr(backend, 'number_format', None) or getattr(settings, 'SMS_NUMBER_FORMAT', '880')
+    to = format_bd_phone(local, fmt)
     try:
         result = backend.send(to, message)
     except Exception as exc:  # defensive: a broken backend must not raise

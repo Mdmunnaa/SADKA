@@ -11,6 +11,7 @@ from blog.sitemaps import BlogSitemap
 from campaigns.converters import UnicodeSlugConverter
 from campaigns.dashboard_views import admin_dashboard, audit_report
 from campaigns.sitemaps import CampaignSitemap, StaticViewSitemap
+from core.views import cron_daily, healthz
 
 # Registered once, here, before any app urls (which use it) are included.
 register_converter(UnicodeSlugConverter, 'uslug')
@@ -50,6 +51,8 @@ sitemaps = {
 }
 
 urlpatterns = [
+    path('healthz/', healthz, name='healthz'),
+    path('internal/cron/daily/', cron_daily, name='cron_daily'),
     path(settings.ADMIN_URL, admin.site.urls),
     path('i18n/', include('django.conf.urls.i18n')),
     path('ckeditor5/', include('django_ckeditor_5.urls')),
@@ -65,7 +68,8 @@ urlpatterns = [
 
 # Uploaded files. Prefer letting nginx/Apache/the host serve /media/ (see
 # README); SERVE_MEDIA=True makes Django do it on hosts with no such option.
-if settings.SERVE_MEDIA:
+# With R2 (Cloudflare) the Worker serves /media/ from the bucket instead.
+if settings.SERVE_MEDIA and not settings.USE_R2:
     urlpatterns += [
         re_path(r'^media/(?P<path>.*)$', static_serve, {'document_root': settings.MEDIA_ROOT}),
     ]

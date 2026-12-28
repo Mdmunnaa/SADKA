@@ -14,7 +14,10 @@ requests==2.34.2
 deep-translator==1.11.4
 gunicorn==26.2.0 ; sys_platform != "win32"
 
+# Production on Cloudflare: Neon Postgres + R2 media
+psycopg[binary]==3.3.7
+django-storages[s3]==1.14.6
+
 # Optional — install only what your host needs:
-#   PostgreSQL:  psycopg[binary]==3.2.*
 #   MySQL:       mysqlclient
 #   Redis cache: redis

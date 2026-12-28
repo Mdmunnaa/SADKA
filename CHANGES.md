@@ -1,3 +1,22 @@
+# Cloudflare-এ লাইভ করার প্রস্তুতি (২৮ ডিসেম্বর ২০২৬)
+
+সাইট এখন Cloudflare Containers-এ চলে (SellPunch-এর মতো): Worker → Django কন্টেইনার → Neon Postgres, ছবি/রসিদ R2-তে।
+ধাপগুলো: `cloudflare/README.md`। মোট টেস্ট ৭৫টা (SQLite আর PostgreSQL দুটোতেই পাস)।
+
+| কী | ফাইল |
+|---|---|
+| Worker: রিকোয়েস্ট কন্টেইনারে, `/media/` সরাসরি R2 থেকে, `/static/` cache, জাগিয়ে রাখা, রোজের cron, সংযোগ কাটলে আবার চেষ্টা | `cloudflare/` |
+| কন্টেইনার ইমেজ আর চালুর স্ক্রিপ্ট (migrate → ক্যাশ টেবিল → রোল → প্রথম অ্যাডমিন → gunicorn) | `Dockerfile`, `deploy/container-start.sh` |
+| Neon (PgBouncer-উপযোগী), ডাটাবেসে ক্যাশ, R2 স্টোরেজ, Cloudflare-এর ঠিকানা/হেডার, `PRIMARY_HOST` | `config/settings.py`, `core/storage.py` |
+| `/healthz/` আর গোপন চাবিওয়ালা `/internal/cron/daily/` (রিমাইন্ডার + পুরনো সেশন মোছা) | `core/views.py` |
+| শেল ছাড়াই প্রথম অ্যাডমিন (`DJANGO_SUPERUSER_EMAIL/PASSWORD`) | `core/management/commands/ensure_admin.py` |
+| SMS Gateway BD (চাবি দিলেই চালু) | `core/sms/smsgatewaybd.py` |
+| ভলান্টিয়ার আইডি কার্ডের ছবি R2 থেকেও পড়ে | `campaigns/id_card.py` |
+| ভাষা বাছাইয়ে Cloudflare-এর দেশ-হেডার (GeoIP ডাটাবেস লাগে না) | `config/middleware.py` |
+| রোজ রাতে এনক্রিপ্ট করা ডাটাবেস ব্যাকআপ R2-তে | `scripts/db_backup.py`, `.github/workflows/db-backup.yml` |
+
+---
+
 # পরিবর্তনের তালিকা — রিভিউ রিপোর্টের ফিক্স (২২ অক্টোবর ২০২৬)
 
 রিভিউ রিপোর্টের ১৭টা "যাচাইকৃত" সমস্যার প্রতিটার জন্য এখন একটা করে অটোমেটেড টেস্ট আছে। মোট টেস্ট ৬৫টা — চালাতে `python manage.py test`।

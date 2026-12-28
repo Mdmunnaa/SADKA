@@ -82,3 +82,96 @@ class CommandTests(TestCase):
             names = os.listdir(tmp)
             self.assertTrue(any(n.startswith('db-') for n in names), names)
             self.assertTrue(any(n.startswith('media-') for n in names), names)
+
+
+class SMSGatewayBDTests(TestCase):
+    @override_settings(SMS_BACKEND='smsgatewaybd', SMS_GATEWAY_CLIENT_ID='CID', SMS_GATEWAY_API_KEY='KEY')
+    def test_sends_json_with_local_number(self):
+        ok = mock.Mock(status_code=200)
+        ok.json.return_value = {'response_code': 200, 'message': 'sent'}
+        with mock.patch('core.sms.smsgatewaybd.requests.post', return_value=ok) as post:
+            self.assertTrue(send_sms('+8801712345678', 'জাযাকাল্লাহ', purpose='test'))
+        args, kwargs = post.call_args
+        self.assertEqual(args[0], 'https://api.smsgateway.com.bd/api/send-message')
+        self.assertEqual(kwargs['json'], {'client_id': 'CID', 'key': 'KEY',
+                                          'recipient': '01712345678', 'message': 'জাযাকাল্লাহ'})
+        log = SMSLog.objects.get()
+        self.assertEqual((log.to, log.backend, log.success), ('01712345678', 'smsgatewaybd', True))
+
+        bad = mock.Mock(status_code=200)
+        bad.json.return_value = {'response_code': 1007, 'error': 'Insufficient balance'}
+        with mock.patch('core.sms.smsgatewaybd.requests.post', return_value=bad):
+            self.assertFalse(send_sms('01712345678', 'x'))
+
+    @override_settings(SMS_BACKEND='smsgatewaybd', SMS_GATEWAY_CLIENT_ID='', SMS_GATEWAY_API_KEY='')
+    def test_missing_keys_fall_back_to_console(self):
+        with mock.patch('core.sms.smsgatewaybd.requests.post') as post:
+            self.assertTrue(send_sms('01712345678', 'x'))
+        post.assert_not_called()
+        self.assertEqual(SMSLog.objects.get().backend, 'console')
+
+
+class CloudflareEndpointTests(TestCase):
+    def test_healthz(self):
+        res = self.client.get('/healthz/')
+        self.assertEqual((res.status_code, res.content), (200, b'ok'))
+
+    @override_settings(CRON_SECRET='s3cret-value')
+    def test_daily_cron_needs_secret(self):
+        self.assertEqual(self.client.post('/internal/cron/daily/').status_code, 404)
+        self.assertEqual(self.client.post('/internal/cron/daily/', HTTP_X_CRON_SECRET='wrong').status_code, 404)
+        self.assertEqual(self.client.get('/internal/cron/daily/', HTTP_X_CRON_SECRET='s3cret-value').status_code, 405)
+        with mock.patch('core.views.call_command') as cmd:
+            res = self.client.post('/internal/cron/daily/', HTTP_X_CRON_SECRET='s3cret-value')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual([c.args[0] for c in cmd.call_args_list], ['send_recurring_reminders', 'clearsessions'])
+
+    @override_settings(CRON_SECRET='')
+    def test_daily_cron_off_without_secret(self):
+        self.assertEqual(self.client.post('/internal/cron/daily/', HTTP_X_CRON_SECRET='').status_code, 404)
+
+    def test_daily_cron_runs_real_commands(self):
+        with override_settings(CRON_SECRET='abc'):
+            res = self.client.post('/internal/cron/daily/', HTTP_X_CRON_SECRET='abc')
+        self.assertEqual(res.status_code, 200)
+        self.assertFalse(any(v.startswith('error') for v in res.json().values()), res.json())
+
+
+class EnsureAdminTests(TestCase):
+    def test_creates_once_and_never_changes_password(self):
+        from django.contrib.auth import get_user_model
+        User = get_user_model()
+        env = {'DJANGO_SUPERUSER_EMAIL': 'Admin@Example.com', 'DJANGO_SUPERUSER_PASSWORD': 'a-Long-pass-2026!'}
+        with mock.patch.dict(os.environ, env):
+            call_command('ensure_admin', stdout=open(os.devnull, 'w'))
+            user = User.objects.get(email='admin@example.com')
+            self.assertTrue(user.is_superuser and user.is_staff and user.check_password('a-Long-pass-2026!'))
+            self.assertTrue(user.donor_profile.email_verified)
+        with mock.patch.dict(os.environ, {**env, 'DJANGO_SUPERUSER_PASSWORD': 'another-Pass-2026!'}):
+            call_command('ensure_admin', stdout=open(os.devnull, 'w'))
+        user.refresh_from_db()
+        self.assertTrue(user.check_password('a-Long-pass-2026!'))
+        self.assertEqual(User.objects.count(), 1)
+
+    def test_skips_without_env_or_weak_password(self):
+        from django.contrib.auth import get_user_model
+        with mock.patch.dict(os.environ, {'DJANGO_SUPERUSER_EMAIL': '', 'DJANGO_SUPERUSER_PASSWORD': ''}):
+            call_command('ensure_admin', stdout=open(os.devnull, 'w'))
+        with mock.patch.dict(os.environ, {'DJANGO_SUPERUSER_EMAIL': 'a@b.com', 'DJANGO_SUPERUSER_PASSWORD': '123'}):
+            call_command('ensure_admin', stdout=open(os.devnull, 'w'), stderr=open(os.devnull, 'w'))
+        self.assertEqual(get_user_model().objects.count(), 0)
+
+
+class R2StorageTests(TestCase):
+    def test_url_is_served_by_worker_path(self):
+        from core.storage import R2MediaStorage
+        storage = R2MediaStorage(bucket_name='b', access_key='k', secret_key='s',
+                                 endpoint_url='https://acc.r2.cloudflarestorage.com', region_name='auto')
+        self.assertEqual(storage.url('campaigns/ছবি 1.jpg'), '/media/campaigns/%E0%A6%9B%E0%A6%AC%E0%A6%BF%201.jpg')
+
+    def test_cloudflare_country_header_picks_language(self):
+        from config.middleware import GeoDefaultLanguageMiddleware as GeoLanguageMiddleware
+        rf = RequestFactory()
+        with override_settings(ON_CLOUDFLARE=True):
+            self.assertEqual(GeoLanguageMiddleware._detect_language(rf.get('/', HTTP_CF_IPCOUNTRY='BD')), 'bn')
+            self.assertEqual(GeoLanguageMiddleware._detect_language(rf.get('/', HTTP_CF_IPCOUNTRY='US')), 'en')

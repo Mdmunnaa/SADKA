@@ -79,6 +79,13 @@ class GeoDefaultLanguageMiddleware:
 
     @staticmethod
     def _detect_language(request):
+        # Behind Cloudflare the visitor's country arrives in a header that
+        # Cloudflare itself sets — no database lookup needed.
+        if getattr(settings, 'ON_CLOUDFLARE', False):
+            country_code = request.META.get('HTTP_CF_IPCOUNTRY', '').upper()
+            if country_code and country_code not in ('XX', 'T1'):
+                return 'bn' if country_code == 'BD' else 'en'
+
         if not _GEOIP_READER:
             return 'bn'
 
