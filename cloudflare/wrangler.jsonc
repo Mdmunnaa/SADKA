@@ -11,7 +11,7 @@
 	"compatibility_date": "2026-11-01",
 	"observability": { "enabled": true },
 
-	// এখন ফ্রি ঠিকানায়: https://sadka.<আপনার-অ্যাকাউন্ট>.workers.dev
+	// এখন ফ্রি ঠিকানায়: https://sadka.smmahib.workers.dev
 	// ডোমেইন (যেমন sohay.bd) Cloudflare-এ আনার পর: Settings → Domains & Routes → Add → Custom domain,
 	// আর নিচে vars-এ PRIMARY_HOST বসান (README-র "নিজের ডোমেইন" অংশ)
 	"workers_dev": true,
@@ -41,8 +41,10 @@
 	// ড্যাশবোর্ডে দেওয়া Variables মুছবে না (গোপন জিনিস Secret হিসেবে দিন)
 	"keep_vars": true,
 	"vars": {
-		// নিজের ডোমেইন বসালে এখানে, যেমন "sohay.bd" (www ছাড়া)। খালি = workers.dev ঠিকানা
-		"PRIMARY_HOST": "",
+		// সাইটের মূল ঠিকানা — SMS/ইমেইলের লিংক, CSRF এখান থেকে। নিজের ডোমেইন বসালে "sohay.bd" (www ছাড়া)
+		"PRIMARY_HOST": "sadka.smmahib.workers.dev",
+		// Cloudflare অ্যাকাউন্টের ID (গোপন না) — R2-তে আপলোডের ঠিকানা এটা দিয়ে বানায়
+		"R2_ACCOUNT_ID": "0c5dc12c8f2cb73f93d85be7d218f5c7",
 		// "true" থাকলে প্রতি ৫ মিনিটে সার্ভারকে জাগিয়ে রাখে, দাতাকে প্রথমবার অপেক্ষা করতে হয় না
 		"KEEP_WARM": "true",
 		// কন্টেইনার যে R2 বাকেটে ফাইল রাখবে — উপরের MEDIA-র সাথে একই নাম

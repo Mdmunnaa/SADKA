@@ -175,3 +175,16 @@ class R2StorageTests(TestCase):
         with override_settings(ON_CLOUDFLARE=True):
             self.assertEqual(GeoLanguageMiddleware._detect_language(rf.get('/', HTTP_CF_IPCOUNTRY='BD')), 'bn')
             self.assertEqual(GeoLanguageMiddleware._detect_language(rf.get('/', HTTP_CF_IPCOUNTRY='US')), 'en')
+
+
+class DerivedSecretTests(TestCase):
+    def test_matches_worker_and_only_on_cloudflare(self):
+        import config.settings as conf
+        url = 'postgresql://u:p@ep-x-pooler.ap-southeast-1.aws.neon.tech/neondb?sslmode=require'
+        with mock.patch.dict(os.environ, {'DATABASE_URL': url}), mock.patch.object(conf, 'ON_CLOUDFLARE', True):
+            # same value cloudflare/src/index.ts derivedSecret(env, 'cron') produces
+            self.assertEqual(conf.derived_secret('cron'),
+                             '7fea1ecfcc7470509483537bcf2ae8703b1c1146e4430565031549b89412e498')
+            self.assertNotEqual(conf.derived_secret('secret-key'), conf.derived_secret('cron'))
+        with mock.patch.dict(os.environ, {'DATABASE_URL': url}), mock.patch.object(conf, 'ON_CLOUDFLARE', False):
+            self.assertEqual(conf.derived_secret('cron'), '')

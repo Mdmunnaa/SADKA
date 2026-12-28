@@ -31,10 +31,10 @@ R2 বাকেট দুটো (`sadka-media`, `sadka-backups`) আগেই �
 
 ## ২) R2-র চাবি (৩ মিনিট)
 
-Cloudflare ড্যাশবোর্ড → **R2** → **Manage API tokens** (API → Manage API Tokens) → **Create Account API token**:
-- নাম `sadka`, Permission **Object Read & Write**, Specify bucket(s): `sadka-media` আর `sadka-backups`
-- তৈরি হলে দেখাবে: **Access Key ID**, **Secret Access Key** আর S3 endpoint
-  (`https://<account-id>.r2.cloudflarestorage.com` — এর `<account-id>` অংশটাই `R2_ACCOUNT_ID`)। তিনটাই কপি করে রাখুন, পরে আর দেখায় না।
+Cloudflare ড্যাশবোর্ড → **R2** → **API Tokens** → **Create Account API token**:
+নাম `sadka`, Permission **Object Read & Write**, Specify bucket(s): `sadka-media` আর `sadka-backups`।
+তৈরি হলে দেখাবে **Access Key ID** আর **Secret Access Key** — দুটোই কপি করে রাখুন, পরে আর দেখায় না।
+(অ্যাকাউন্ট ID `wrangler.jsonc`-এ বসানো আছে।)
 
 ## ৩) Worker বানানো (১০ মিনিট)
 
@@ -47,15 +47,17 @@ Workers & Pages → **Create application** → **Import a repository** → GitHu
 
 ## ৪) Secrets (৫ মিনিট)
 
-Worker `sadka` → Settings → **Variables and Secrets** → Add → Type **Secret**:
+Worker `sadka` → Settings → **Variables and Secrets** → Add → Type **Secret** — মাত্র পাঁচটা:
 
 | নাম | মান |
 | --- | --- |
-| `SECRET_KEY` | ৫০ অক্ষরের এলোমেলো লেখা (`python -c "import secrets; print(secrets.token_urlsafe(50))"`) — বদলালে সবাই লগআউট |
 | `DATABASE_URL` | ধাপ ১-এর Neon লিংক |
-| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | ধাপ ২ (`R2_BUCKET_NAME` = `sadka-media` wrangler.jsonc-এই আছে) |
-| `CRON_SECRET` | আরেকটা ৪০ অক্ষরের এলোমেলো লেখা — রোজের রিমাইন্ডার চালায় |
-| `DJANGO_SUPERUSER_EMAIL`, `DJANGO_SUPERUSER_PASSWORD` | প্রথম অ্যাডমিন অ্যাকাউন্ট — কন্টেইনার চালু হলে নিজে বানায় (একবারই; পরে মুছে দিতে পারেন) |
+| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | ধাপ ২ |
+| `DJANGO_SUPERUSER_EMAIL`, `DJANGO_SUPERUSER_PASSWORD` | প্রথম অ্যাডমিন অ্যাকাউন্ট — কন্টেইনার চালু হলে নিজে বানায় (একবারই; লগইনের পর মুছে দিতে পারেন) |
+
+`SECRET_KEY` আর `CRON_SECRET` না দিলেও চলে — `DATABASE_URL` থেকে নিজে বানিয়ে নেয় (Worker আর Django একই মান পায়)।
+আলাদা করে দিতে চাইলে দিন (তখন সেটাই চলবে)। `SECRET_KEY` বা Neon-এর পাসওয়ার্ড বদলালে সবাই একবার লগআউট হয়ে যাবে — আর কিছু হয় না।
+`DATABASE_URL` দেওয়ার আগ পর্যন্ত সাইটে "শীঘ্রই আসছে" পাতা দেখায়।
 
 পরে লাগলে (দেওয়ামাত্র চালু হয়):
 
@@ -72,7 +74,7 @@ Secret বদলালে Worker নতুন Secrets নিয়ে নতু�
 
 ## ৫) খুলে দেখা
 
-**https://sadka.&lt;আপনার-অ্যাকাউন্ট&gt;.workers.dev** — প্রথমবার ১–২ মিনিট লাগতে পারে
+**https://sadka.smmahib.workers.dev** — প্রথমবার ১–২ মিনিট লাগতে পারে
 ("There is no Container instance available" দেখালে একটু পরে)। তারপর `/admin/`-এ ধাপ ৪-এর ইমেইল/পাসওয়ার্ডে লগইন →
 Site settings, ট্রাস্টি, ক্যাম্পেইন বসান।
 
@@ -82,13 +84,13 @@ Site settings, ট্রাস্টি, ক্যাম্পেইন বস�
 
 1. ডোমেইনটা Cloudflare-এ যোগ করুন (Add a domain → nameserver বদলান)।
 2. Worker `sadka` → Settings → Domains & Routes → **Add → Custom domain** → `sohay.bd`, আবার `www.sohay.bd`।
-3. `wrangler.jsonc`-এ `"PRIMARY_HOST": "sohay.bd"` করে push করুন — http→https, www→মূল ঠিকানা, CSRF, লিংক সব নিজে ঠিক হয়।
+3. `wrangler.jsonc`-এ `"PRIMARY_HOST": "sohay.bd"` করে push করুন (এখন সেখানে workers.dev ঠিকানা) — http→https, www→মূল ঠিকানা, CSRF, লিংক সব নিজে ঠিক হয়।
 
 ## ডাটাবেস ব্যাকআপ (রোজ রাত ১:৪৫, ঢাকা)
 
 GitHub → `Mdmunnaa/SADKA` → Settings → Secrets and variables → **Actions** → New repository secret:
 `BACKUP_DATABASE_URL` (Neon লিংক), `BACKUP_PASSPHRASE` (এনক্রিপশনের গোপন বাক্য — হারালে ব্যাকআপ খোলা যাবে না!),
-`R2_ENDPOINT_URL` (= R2_ACCOUNT_ID), `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BACKUP_BUCKET` = `sadka-backups`।
+`R2_ENDPOINT_URL` (= `0c5dc12c8f2cb73f93d85be7d218f5c7`), `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BACKUP_BUCKET` = `sadka-backups`।
 Secrets না দেওয়া পর্যন্ত workflow কিছু না করে সবুজ হয়ে শেষ হয়। ফেরত আনা: `python scripts/db_backup.py --help`।
 
 ## খরচ

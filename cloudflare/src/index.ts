@@ -9,7 +9,8 @@
  * - /static/ ফাইল Cloudflare-এর cache-এ রাখে।
  * - KEEP_WARM = "true" হলে প্রতি ৫ মিনিটে /healthz/ ছুঁয়ে যায়, তাই সার্ভার ঘুমায় না।
  * - দিনে একবার (সকাল ১০টা, বাংলাদেশ) /internal/cron/daily/ — নিয়মিত সদকার রিমাইন্ডার, পুরনো সেশন মোছা।
- *   Secrets-এ CRON_SECRET লাগে।
+ *   চাবি CRON_SECRET (না দিলে DATABASE_URL থেকে বানানো — derivedSecret)।
+ * - DATABASE_URL Secret দেওয়ার আগ পর্যন্ত "শীঘ্রই আসছে" পাতা, কন্টেইনার চালু হয় না।
  * - নিজের ডোমেইন বসালে (PRIMARY_HOST) http → https আর www → মূল ঠিকানায় পাঠায়।
  * - কন্টেইনারের সাথে সংযোগ হঠাৎ কেটে গেলে পাতা খোলার অনুরোধ নিজে আবার পাঠায় (src/retry.ts)।
  */
@@ -55,6 +56,42 @@ export class SadkaApp extends Container<Env> {
 	override onStop(params: StopParams): void {
 		console.log(JSON.stringify({ event: 'container_stopped', exitCode: params.exitCode, reason: params.reason }));
 	}
+}
+
+/**
+ * Secret যা আলাদা করে দেওয়া হয়নি (CRON_SECRET), সেটা DATABASE_URL থেকে বানানো — HMAC-SHA256।
+ * Django-ও হুবহু একই হিসাব করে (config/settings.py → derived_secret), তাই দুই দিক একই মান পায়।
+ */
+async function derivedSecret(env: Env, purpose: string): Promise<string> {
+	const url = (secretOf(env, 'DATABASE_URL') || '').trim();
+	if (!url) return '';
+	const enc = new TextEncoder();
+	const key = await crypto.subtle.importKey('raw', enc.encode(url), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+	const sig = await crypto.subtle.sign('HMAC', key, enc.encode(`sadka:${purpose}`));
+	return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function secretOf(env: Env, name: string): string | undefined {
+	const value = (env as unknown as Record<string, unknown>)[name];
+	return typeof value === 'string' && value.trim() ? value : undefined;
+}
+
+/** DATABASE_URL Secret দেওয়ার আগ পর্যন্ত কন্টেইনার চালু না করে এই পাতা (চালু করলে ডাটাবেস ছাড়া ভেঙে পড়ত) */
+function setupPending(): Response {
+	const html = '<!doctype html><html lang="bn"><head><meta charset="utf-8">'
+		+ '<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">'
+		+ '<title>সহায়.bd — শীঘ্রই আসছে</title><style>'
+		+ 'body{font-family:"Hind Siliguri",system-ui,sans-serif;background:#F0F7F4;color:#0F172A;margin:0;min-height:100vh;'
+		+ 'display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box}'
+		+ '.box{max-width:440px;background:#fff;border:1px solid #D1E7DD;border-radius:20px;padding:28px 22px;text-align:center}'
+		+ 'h1{font-size:22px;margin:0 0 10px}p{color:#475569;line-height:1.7;margin:0 0 8px}.en{font-size:13px;color:#94A3B8}'
+		+ '</style></head><body><main class="box"><h1>সহায়.bd</h1>'
+		+ '<p>সাইটটি চালু হওয়ার শেষ ধাপে আছে। একটু পরে আবার আসুন।</p>'
+		+ '<p class="en">The site is being set up. Please check back soon.</p></main></body></html>';
+	return new Response(html, {
+		status: 503,
+		headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Retry-After': '300', 'X-Robots-Tag': 'noindex' },
+	});
 }
 
 function hostOf(value: string): string {
@@ -183,18 +220,17 @@ export default {
 
 		if (url.pathname.startsWith('/media/')) return serveMedia(request, env, url);
 
+		if (!secretOf(env, 'DATABASE_URL')) return setupPending();
+
 		return toContainer(request, env, ctx, url);
 	},
 
 	async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
 		const host = hostOf(env.PRIMARY_HOST || '') || 'localhost';
+		if (!secretOf(env, 'DATABASE_URL')) return; // সেটআপ শেষ হয়নি — কন্টেইনার চালু করার মানে নেই
 
 		if (controller.cron === DAILY_CRON) {
-			const secret = (env as unknown as Record<string, string | undefined>).CRON_SECRET;
-			if (!secret) {
-				console.log('daily cron: Secrets-এ CRON_SECRET নেই, তাই বাদ');
-				return;
-			}
+			const secret = secretOf(env, 'CRON_SECRET') || (await derivedSecret(env, 'cron'));
 			ctx.waitUntil(
 				(await app(env))
 					.fetch(

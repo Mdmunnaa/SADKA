@@ -22,7 +22,30 @@ TESTING = len(sys.argv) > 1 and sys.argv[1] == 'test'
 # computer). A forgotten .env on the server can no longer expose tracebacks.
 DEBUG = config('DEBUG', default=False, cast=bool)
 
-SECRET_KEY = config('SECRET_KEY', default='')
+# Set automatically by the Cloudflare Worker (cloudflare/src/index.ts) for
+# the Django container. Requests can only reach the container through that
+# Worker, which also fixes the visitor-IP and https headers.
+ON_CLOUDFLARE = config('CLOUDFLARE_CONTAINER', default=False, cast=bool)
+
+
+def derived_secret(purpose):
+    """
+    On Cloudflare, a secret that wasn't set explicitly is derived from the
+    DATABASE_URL Secret (HMAC-SHA256) — one Secret fewer to create by hand.
+    The Worker computes the very same value (cloudflare/src/index.ts,
+    derivedSecret), so e.g. both sides agree on CRON_SECRET. Anyone holding
+    DATABASE_URL already holds all the data, so this adds no new exposure.
+    Setting SECRET_KEY / CRON_SECRET as their own Secrets still wins.
+    """
+    import hashlib
+    import hmac
+    url = config('DATABASE_URL', default='').strip()
+    if not (ON_CLOUDFLARE and url):
+        return ''
+    return hmac.new(url.encode(), f'sadka:{purpose}'.encode(), hashlib.sha256).hexdigest()
+
+
+SECRET_KEY = config('SECRET_KEY', default='') or derived_secret('secret-key')
 if not SECRET_KEY:
     if DEBUG or TESTING:
         SECRET_KEY = 'django-insecure-local-dev-only-never-use-in-production'
@@ -32,10 +55,6 @@ if not SECRET_KEY:
             "host's environment variables (see .env.example)."
         )
 
-# Set automatically by the Cloudflare Worker (cloudflare/src/index.ts) for
-# the Django container. Requests can only reach the container through that
-# Worker, which also fixes the visitor-IP and https headers.
-ON_CLOUDFLARE = config('CLOUDFLARE_CONTAINER', default=False, cast=bool)
 # The site's main address once a domain is attached (e.g. sohay.bd). Empty
 # while it runs on the free <name>.<account>.workers.dev address.
 PRIMARY_HOST = config('PRIMARY_HOST', default='').strip().lower().replace('https://', '').strip('/')
@@ -450,7 +469,7 @@ BACKUP_KEEP_DAYS = config('BACKUP_KEEP_DAYS', default=14, cast=int)
 # ══ Scheduled jobs on Cloudflare ══
 # The Worker's daily cron calls /internal/cron/daily/ with this secret (the
 # Worker and the container both get it from the same Cloudflare Secret).
-CRON_SECRET = config('CRON_SECRET', default='').strip()
+CRON_SECRET = config('CRON_SECRET', default='').strip() or derived_secret('cron')
 
 if TESTING:
     import warnings
