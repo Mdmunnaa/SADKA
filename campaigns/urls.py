@@ -1,11 +1,8 @@
-from django.urls import path, register_converter
-from . import views
-from .converters import UnicodeSlugConverter
+from django.urls import path
 
-try:
-    register_converter(UnicodeSlugConverter, 'uslug')
-except ValueError:
-    pass  # Already registered
+from . import views
+
+# The 'uslug' (Bengali-safe slug) converter is registered once in config/urls.py.
 
 urlpatterns = [
     path('', views.home, name='home'),

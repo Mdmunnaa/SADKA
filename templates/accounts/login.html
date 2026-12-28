@@ -33,9 +33,13 @@
           </button>
         </form>
 
+        <p style="text-align:center;margin-top:1rem;font-size:.85rem;">
+          <a href="{% url 'password_reset' %}" style="color:var(--gray-500);">পাসওয়ার্ড ভুলে গেছেন?</a>
+        </p>
+
         <p style="text-align:center;margin-top:1.25rem;font-size:.85rem;color:var(--gray-500);">
           অ্যাকাউন্ট নেই?
-          <a href="{% url 'donor_register' %}" style="color:var(--green-700);font-weight:600;">নতুন অ্যাকাউন্ট খুলুন</a>
+          <a href="{% url 'donor_register' %}{% if next %}?next={{ next|urlencode }}{% endif %}" style="color:var(--green-700);font-weight:600;">নতুন অ্যাকাউন্ট খুলুন</a>
         </p>
 
         <div style="text-align:center;margin-top:.75rem;">

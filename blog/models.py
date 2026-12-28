@@ -1,11 +1,18 @@
+import html as html_lib
 import re
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 from django_ckeditor_5.fields import CKEditor5Field
 
-from campaigns.models import unicode_safe_slugify, resize_image, Campaign
+from campaigns.models import Campaign, _process_new_image, unicode_safe_slugify, unique_slug_for, validate_image_upload
+
+from .sanitize import clean_html
+
+# Statuses that become public once published_at has passed.
+PUBLIC_STATUSES = ('published', 'scheduled')
 
 
 class BlogCategory(models.Model):
@@ -14,13 +21,7 @@ class BlogCategory(models.Model):
 
     def save(self, *args, **kwargs):
         if not self.slug:
-            base_slug = unicode_safe_slugify(self.name) or 'category'
-            slug = base_slug
-            counter = 1
-            while BlogCategory.objects.filter(slug=slug).exists():
-                slug = f"{base_slug}-{counter}"
-                counter += 1
-            self.slug = slug
+            self.slug = unique_slug_for(BlogCategory, unicode_safe_slugify(self.name), 'category')
         super().save(*args, **kwargs)
 
     def __str__(self):
@@ -38,13 +39,7 @@ class BlogTag(models.Model):
 
     def save(self, *args, **kwargs):
         if not self.slug:
-            base_slug = unicode_safe_slugify(self.name) or 'tag'
-            slug = base_slug
-            counter = 1
-            while BlogTag.objects.filter(slug=slug).exists():
-                slug = f"{base_slug}-{counter}"
-                counter += 1
-            self.slug = slug
+            self.slug = unique_slug_for(BlogTag, unicode_safe_slugify(self.name), 'tag')
         super().save(*args, **kwargs)
 
     def __str__(self):
@@ -61,7 +56,8 @@ class PublishedPostManager(models.Manager):
     (status is 'published' AND published_at is not in the future)."""
     def get_queryset(self):
         return super().get_queryset().filter(
-            status='published',
+            status__in=PUBLIC_STATUSES,
+            published_at__isnull=False,
             published_at__lte=timezone.now(),
         )
 
@@ -70,7 +66,7 @@ class BlogPost(models.Model):
     STATUS_CHOICES = [
         ('draft', 'খসড়া'),
         ('published', 'প্রকাশিত'),
-        ('scheduled', 'নির্ধারিত সময়ে প্রকাশ হবে'),
+        ('scheduled', 'নির্ধারিত সময়ে প্রকাশ হবে (নিচে প্রকাশের সময় দিন)'),
     ]
 
     # ── Content ──
@@ -87,7 +83,8 @@ class BlogPost(models.Model):
     content_en = CKEditor5Field('বিস্তারিত লেখা (English)', config_name='extends', blank=True,
                                  help_text='স্বয়ংক্রিয় অনুবাদ — admin action দিয়ে ভরা যায়, পরে ঠিক করে নেওয়া যায়')
 
-    featured_image = models.ImageField(upload_to='blog/', blank=True, null=True, verbose_name='কভার ছবি')
+    featured_image = models.ImageField(upload_to='blog/', blank=True, null=True, verbose_name='কভার ছবি',
+                                       validators=[validate_image_upload])
 
     # ── Organization ──
     category = models.ForeignKey(BlogCategory, on_delete=models.SET_NULL, null=True, blank=True,
@@ -123,40 +120,33 @@ class BlogPost(models.Model):
     objects = models.Manager()
     published = PublishedPostManager()
 
+    def clean(self):
+        if self.status == 'scheduled' and not self.published_at:
+            raise ValidationError({'published_at': 'নির্ধারিত পোস্টের জন্য প্রকাশের সময় দিতে হবে।'})
+
     def save(self, *args, **kwargs):
         if not self.slug:
-            base_slug = unicode_safe_slugify(self.title) or 'post'
-            slug = base_slug
-            counter = 1
-            while BlogPost.objects.filter(slug=slug).exists():
-                slug = f"{base_slug}-{counter}"
-                counter += 1
-            self.slug = slug
+            self.slug = unique_slug_for(BlogPost, unicode_safe_slugify(self.title), 'post')
 
         # Auto-stamp published_at the first time a post goes live, so editors
         # don't have to remember to set it manually.
         if self.status == 'published' and not self.published_at:
             self.published_at = timezone.now()
 
-        if self.featured_image and hasattr(self.featured_image, 'file'):
-            try:
-                if self.featured_image.size > 1 * 1024 * 1024:
-                    self.featured_image = resize_image(
-                        self.featured_image, max_width=1200, max_height=800, quality=80
-                    )
-            except Exception:
-                pass
+        # Strip anything dangerous from the rich-text HTML (see sanitize.py).
+        self.content = clean_html(self.content)
+        self.content_en = clean_html(self.content_en)
+
+        self.featured_image = _process_new_image(self.featured_image, max_width=1200, max_height=800, quality=80)
 
         super().save(*args, **kwargs)
 
     @property
     def is_visible(self):
         """Whether this post should currently be shown to the public."""
-        if self.status != 'published':
+        if self.status not in PUBLIC_STATUSES or not self.published_at:
             return False
-        if self.published_at and self.published_at > timezone.now():
-            return False
-        return True
+        return self.published_at <= timezone.now()
 
     @property
     def reading_time(self):
@@ -209,9 +199,13 @@ class BlogPost(models.Model):
             if self.content:
                 self.content_en = self._translate_html_blocks(self.content, translator)
 
-            self.save(update_fields=['title_en', 'excerpt_en', 'content_en'])
+            self.content_en = clean_html(self.content_en)
+            BlogPost.objects.filter(pk=self.pk).update(
+                title_en=self.title_en, excerpt_en=self.excerpt_en, content_en=self.content_en)
             return True
         except Exception:
+            import logging
+            logging.getLogger(__name__).exception('Blog post %s translation failed', self.pk)
             return False
 
     @staticmethod
@@ -228,8 +222,10 @@ class BlogPost(models.Model):
             if not plain_text:
                 return match.group(0)
             try:
-                translated = translator.translate(plain_text[:4500])
-                return f"<{tag}{attrs}>{translated}</{tag}>"
+                translated = translator.translate(html_lib.unescape(plain_text)[:4500]) or ''
+                # Translated text is plain text — escape it before putting it
+                # back into HTML.
+                return f"<{tag}{attrs}>{html_lib.escape(translated)}</{tag}>"
             except Exception:
                 return match.group(0)
 

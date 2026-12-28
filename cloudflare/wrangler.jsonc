@@ -1,0 +1,55 @@
+// ============================================================
+// সহায়.bd (SADKA) — Cloudflare-এ চালানোর কনফিগ
+// Worker (src/index.ts) সব রিকোয়েস্ট নিয়ে Django কন্টেইনারে পাঠায়।
+// কন্টেইনারের ইমেজ বানায় রিপোর ../Dockerfile থেকে।
+// সেটআপের ধাপ: README.md
+// ============================================================
+{
+	"$schema": "./node_modules/wrangler/config-schema.json",
+	"name": "sadka",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-11-01",
+	"observability": { "enabled": true },
+
+	// এখন ফ্রি ঠিকানায়: https://sadka.smmahib.workers.dev
+	// ডোমেইন (যেমন sohay.bd) Cloudflare-এ আনার পর: Settings → Domains & Routes → Add → Custom domain,
+	// আর নিচে vars-এ PRIMARY_HOST বসান (README-র "নিজের ডোমেইন" অংশ)
+	"workers_dev": true,
+
+	"containers": [
+		{
+			"class_name": "SadkaApp",
+			"image": "../Dockerfile",
+			"image_build_context": "..",
+			// ১/৪ vCPU, 1 GiB RAM — এই সাইটের জন্য যথেষ্ট; ভিড় বাড়লে "standard-1"
+			"instance_type": "basic",
+			"max_instances": 2,   // Secret বদলালে কিছুক্ষণ পুরনো + নতুন দুটো একসাথে থাকে
+			// বাংলাদেশের কাছে (এশিয়া-প্যাসিফিক)। Neon ডাটাবেসও Singapore-এ রাখুন।
+			"constraints": { "regions": ["APAC"] }
+		}
+	],
+	"durable_objects": {
+		"bindings": [{ "name": "APP", "class_name": "SadkaApp" }]
+	},
+	"exports": {
+		"SadkaApp": { "type": "durable-object", "storage": "sqlite" }
+	},
+
+	// আপলোড করা ছবি/রসিদ (ক্যাম্পেইন, স্বেচ্ছাসেবক, খরচের ভাউচার) — Worker /media/... এখান থেকে দেয়
+	"r2_buckets": [{ "binding": "MEDIA", "bucket_name": "sadka-media" }],
+
+	// ড্যাশবোর্ডে দেওয়া Variables মুছবে না (গোপন জিনিস Secret হিসেবে দিন)
+	"keep_vars": true,
+	"vars": {
+		// সাইটের মূল ঠিকানা — SMS/ইমেইলের লিংক, CSRF এখান থেকে। নিজের ডোমেইন বসালে "sohay.bd" (www ছাড়া)
+		"PRIMARY_HOST": "sadka.smmahib.workers.dev",
+		// Cloudflare অ্যাকাউন্টের ID (গোপন না) — R2-তে আপলোডের ঠিকানা এটা দিয়ে বানায়
+		"R2_ACCOUNT_ID": "0c5dc12c8f2cb73f93d85be7d218f5c7",
+		// "true" থাকলে প্রতি ৫ মিনিটে সার্ভারকে জাগিয়ে রাখে, দাতাকে প্রথমবার অপেক্ষা করতে হয় না
+		"KEEP_WARM": "true",
+		// কন্টেইনার যে R2 বাকেটে ফাইল রাখবে — উপরের MEDIA-র সাথে একই নাম
+		"R2_BUCKET_NAME": "sadka-media"
+	},
+	// প্রতি ৫ মিনিটে জাগিয়ে রাখা; আর দিনে একবার ০৪:০০ UTC (সকাল ১০টা বাংলাদেশ) — নিয়মিত সদকার রিমাইন্ডার
+	"triggers": { "crons": ["*/5 * * * *", "0 4 * * *"] }
+}

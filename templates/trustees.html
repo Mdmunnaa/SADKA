@@ -14,6 +14,13 @@
 <section class="sec" style="background:var(--gray-50);">
   <div class="container" style="max-width:900px;">
 
+    {% if not site.is_registered %}
+    <div class="alert-green" style="margin-bottom:1.5rem; background:#fffbeb; border-color:#fcd34d; color:#92400e;">
+      <i class="bi bi-hourglass-split me-1"></i>
+      <b>নিবন্ধন প্রক্রিয়াধীন।</b> ট্রাস্ট নিবন্ধন সম্পন্ন হলে রেজিস্ট্রেশন নম্বর, তারিখ ও পরিচালনা পর্ষদের তথ্য এখানে প্রকাশ করা হবে।
+      ততদিন প্রতিটি দান যাচাই করে এবং প্রতিটি খরচ রশিদসহ ক্যাম্পেইন পাতায় প্রকাশ করা হচ্ছে।
+    </div>
+    {% else %}
     <!-- Registration info -->
     <div class="sidebar-box" style="margin-bottom:1.5rem;">
       <div class="sidebar-box-head"><i class="bi bi-patch-check-fill me-2" style="color:var(--green-700);"></i>নিবন্ধন তথ্য</div>
@@ -21,39 +28,55 @@
         <div class="card-grid card-grid-2">
           <div>
             <div style="color:var(--gray-500); font-size:.8rem;">ট্রাস্টের নাম</div>
-            <div style="color:var(--gray-900); font-weight:700;">{{ trust_info.trust_name }}</div>
+            <div style="color:var(--gray-900); font-weight:700;">{{ site.trust_name|default:site.org_name }}</div>
           </div>
           <div>
             <div style="color:var(--gray-500); font-size:.8rem;">রেজিস্ট্রেশন নম্বর</div>
-            <div style="color:var(--gray-900); font-weight:700;">{{ trust_info.registration_no }}</div>
+            <div style="color:var(--gray-900); font-weight:700;">{{ site.registration_no }}</div>
           </div>
+          {% if site.registration_date %}
           <div>
             <div style="color:var(--gray-500); font-size:.8rem;">রেজিস্ট্রেশনের তারিখ</div>
-            <div style="color:var(--gray-900); font-weight:700;">{{ trust_info.registration_date }}</div>
+            <div style="color:var(--gray-900); font-weight:700;">{{ site.registration_date|date:"d M, Y" }}</div>
           </div>
+          {% endif %}
+          {% if site.registration_authority %}
+          <div>
+            <div style="color:var(--gray-500); font-size:.8rem;">নিবন্ধনকারী কর্তৃপক্ষ</div>
+            <div style="color:var(--gray-900); font-weight:700;">{{ site.registration_authority }}</div>
+          </div>
+          {% endif %}
+          {% if site.office_address %}
           <div>
             <div style="color:var(--gray-500); font-size:.8rem;">রেজিস্টার্ড অফিস</div>
-            <div style="color:var(--gray-900); font-weight:700;">{{ trust_info.registered_office }}</div>
+            <div style="color:var(--gray-900); font-weight:700;">{{ site.office_address|linebreaksbr }}</div>
           </div>
+          {% endif %}
         </div>
       </div>
     </div>
+    {% endif %}
 
+    {% if trustee_list %}
     <!-- Trustees -->
     <div class="sidebar-box" style="margin-bottom:1.5rem;">
       <div class="sidebar-box-head"><i class="bi bi-people-fill me-2" style="color:var(--green-700);"></i>ট্রাস্টি বৃন্দ</div>
       <div class="sidebar-box-body">
         <div class="card-grid card-grid-2">
           {% for t in trustee_list %}
-          <div style="background:var(--green-50); border-left:4px solid var(--green-700); padding:1rem; border-radius:var(--radius-sm);">
-            <h6 style="color:var(--gray-900); font-weight:700; margin-bottom:.15rem;">{{ t.name }}</h6>
-            <div style="color:var(--green-700); font-size:.8rem; font-weight:600; margin-bottom:.35rem;">{{ t.role }}</div>
-            <div style="color:var(--gray-500); font-size:.85rem;">{{ t.bio }}</div>
+          <div style="background:var(--green-50); border-left:4px solid var(--green-700); padding:1rem; border-radius:var(--radius-sm); display:flex; gap:.85rem; align-items:flex-start;">
+            {% if t.photo %}<img src="{{ t.photo.url }}" alt="{{ t.name }}" style="width:56px; height:56px; border-radius:50%; object-fit:cover; flex-shrink:0;">{% endif %}
+            <div>
+              <h6 style="color:var(--gray-900); font-weight:700; margin-bottom:.15rem;">{{ t.name }}</h6>
+              <div style="color:var(--green-700); font-size:.8rem; font-weight:600; margin-bottom:.35rem;">{{ t.role }}</div>
+              {% if t.bio %}<div style="color:var(--gray-500); font-size:.85rem;">{{ t.bio }}</div>{% endif %}
+            </div>
           </div>
           {% endfor %}
         </div>
       </div>
     </div>
+    {% endif %}
 
     <p style="color:var(--gray-400); font-size:.85rem; text-align:center;">
       সংশ্লিষ্ট আরও তথ্যের জন্য দেখুন — <a href="{% url 'transparency' %}" style="color:var(--green-700); font-weight:600;">তহবিল ব্যবহার নীতি</a> ও <a href="{% url 'contact' %}" style="color:var(--green-700); font-weight:600;">যোগাযোগ</a>

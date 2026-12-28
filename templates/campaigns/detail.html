@@ -85,6 +85,9 @@
               {% trans "আপডেট" %} {% if updates %}<span style="background:var(--green-700);color:#fff;font-size:.68rem;padding:.15rem .45rem;border-radius:999px;margin-left:.3rem;">{{ updates.count }}</span>{% endif %}
             </button></li>
             <li><button class="tab-btn" data-tab="tab-donors">{% trans "দাতারা" %}</button></li>
+            <li><button class="tab-btn" data-tab="tab-expenses">
+              {% trans "খরচের হিসাব" %} {% if expenses %}<span style="background:var(--green-700);color:#fff;font-size:.68rem;padding:.15rem .45rem;border-radius:999px;margin-left:.3rem;">{{ expenses|length }}</span>{% endif %}
+            </button></li>
             <li><button class="tab-btn" data-tab="tab-comments">
               {% trans "মন্তব্য" %} {% if comments %}<span style="background:var(--green-700);color:#fff;font-size:.68rem;padding:.15rem .45rem;border-radius:999px;margin-left:.3rem;">{{ comments.count }}</span>{% endif %}
             </button></li>
@@ -137,19 +140,45 @@
           {% endif %}
         </div>
 
+        <!-- Expenses -->
+        <div id="tab-expenses" class="tab-panel">
+          <div style="display:flex; gap:1rem; flex-wrap:wrap; margin-bottom:1rem; font-size:.88rem;">
+            <span><b style="color:var(--green-700);">৳{{ campaign.raised_amount|floatformat:0 }}</b> {% trans "সংগ্রহ" %}</span>
+            <span><b>৳{{ total_spent|floatformat:0 }}</b> {% trans "খরচ" %}</span>
+            <span><b>৳{{ campaign.balance|floatformat:0 }}</b> {% trans "অবশিষ্ট" %}</span>
+          </div>
+          {% if expenses %}
+            {% for e in expenses %}
+            <div class="update-card">
+              <div class="update-meta"><i class="bi bi-calendar3 me-1"></i>{{ e.spent_on|date:"d M, Y" }}</div>
+              <div class="update-title" style="display:flex; justify-content:space-between; gap:1rem;">
+                <span>{{ e.title }}</span><span style="color:var(--green-700); white-space:nowrap;">৳{{ e.amount|floatformat:0 }}</span>
+              </div>
+              {% if e.note %}<div class="update-body">{{ e.note|linebreaks }}</div>{% endif %}
+              {% if e.receipt_image %}<a href="{{ e.receipt_image.url }}" target="_blank" rel="noopener"><img src="{{ e.receipt_image.url }}" class="update-img" alt="{% trans 'রশিদের ছবি' %}" loading="lazy"></a>{% endif %}
+            </div>
+            {% endfor %}
+          {% else %}
+          <div class="empty-state" style="padding:2rem 0;">
+            <div class="icon">🧾</div>
+            <p>{% trans "এখনো কোনো খরচ যুক্ত হয়নি — খরচ হলে রশিদসহ এখানে দেখানো হবে।" %}</p>
+          </div>
+          {% endif %}
+        </div>
+
         <!-- Comments -->
         <div id="tab-comments" class="tab-panel">
           {% if not user.is_authenticated %}
           <div class="alert-green" style="display:flex; align-items:center; justify-content:space-between; gap:1rem; flex-wrap:wrap; margin-bottom:1.5rem;">
             <span><i class="bi bi-lock me-1"></i>{% trans "মন্তব্য করতে হলে আগে লগইন করুন এবং এই ক্যাম্পেইনে দান করুন।" %}</span>
-            <a href="{% url 'donor_login' %}?next={{ request.path }}" class="btn-donate-card" style="padding:.5rem 1.2rem; text-decoration:none; white-space:nowrap;">
+            <a href="{% url 'donor_login' %}?next={{ request.path|urlencode }}" class="btn-donate-card" style="padding:.5rem 1.2rem; text-decoration:none; white-space:nowrap;">
               {% trans "লগইন করুন" %}
             </a>
           </div>
           {% elif not has_donated_here %}
           <div class="alert-green" style="display:flex; align-items:center; justify-content:space-between; gap:1rem; flex-wrap:wrap; margin-bottom:1.5rem;">
             <span><i class="bi bi-heart me-1"></i>{% trans "এই ক্যাম্পেইনে মন্তব্য করতে হলে আগে এখানে দান করতে হবে (যেকোনো পরিমাণ)।" %}</span>
-            {% if campaign.status != 'completed' %}
+            {% if campaign.is_accepting_donations %}
             <button class="btn-donate-card" style="white-space:nowrap;"
               data-donate-trigger
               data-slug="{{ campaign.slug }}"
@@ -264,7 +293,7 @@
               <span class="p-pct">{% trans "লক্ষ্য" %}: ৳{{ campaign.target_amount|floatformat:0 }}</span>
             </div>
           </div>
-          {% if campaign.status != 'completed' %}
+          {% if campaign.is_accepting_donations %}
           <div style="padding:.25rem 1.15rem 1.15rem;">
             <button class="btn-big-donate"
               data-donate-trigger
@@ -330,7 +359,7 @@
   </div>
 
   <!-- MOBILE FLOATING DONATE BAR -->
-  {% if campaign.status != 'completed' %}
+  {% if campaign.is_accepting_donations %}
   <div class="mobile-donate-bar">
     <div class="mobile-donate-info">
       <span class="mobile-donate-raised">৳{{ campaign.raised_amount|floatformat:0 }} {% trans "সংগ্রহ" %}</span>

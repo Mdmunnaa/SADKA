@@ -1,0 +1,20 @@
+# /etc/systemd/system/sohay.service  — VPS (Ubuntu) with gunicorn
+# Replace /home/sohay/app with the folder that contains manage.py,
+# and "sohay" with the Linux user that owns it. Then:
+#   sudo systemctl daemon-reload && sudo systemctl enable --now sohay
+[Unit]
+Description=sohay.bd (gunicorn)
+After=network.target
+
+[Service]
+User=sohay
+Group=www-data
+WorkingDirectory=/home/sohay/app
+# Settings are read from /home/sohay/app/.env automatically (python-decouple).
+ExecStart=/home/sohay/app/venv/bin/gunicorn config.wsgi:application \
+    --bind 127.0.0.1:8000 --workers 3 --timeout 60 \
+    --access-logfile - --error-logfile -
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

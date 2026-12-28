@@ -25,6 +25,7 @@ from .base import PaymentGateway
 
 
 class AamarPayGateway(PaymentGateway):
+    name = 'aamarpay'
 
     def _base_url(self):
         return 'https://sandbox.aamarpay.com' if settings.AAMARPAY_SANDBOX else 'https://secure.aamarpay.com'
@@ -67,26 +68,24 @@ class AamarPayGateway(PaymentGateway):
         import uuid
         from donations.models import Donation
 
-        # aamarPay POSTs the full transaction result to success_url/fail_url.
+        # aamarPay POSTs the transaction result to success_url/fail_url.
         post = request.POST
         tran_id = post.get('mer_txnid', '')
-        pay_status = post.get('pay_status', '')
 
         donation = None
         if tran_id:
             try:
-                donation = Donation.objects.filter(transaction_id=uuid.UUID(tran_id)).first()
-            except (ValueError, AttributeError):
+                donation = Donation.objects.select_related('campaign').filter(
+                    transaction_id=uuid.UUID(tran_id)).first()
+            except (ValueError, AttributeError, TypeError):
                 donation = None
 
-        # Defense-in-depth: aamarPay explicitly recommends re-checking via
-        # the Search Transaction API rather than trusting the redirect POST
-        # alone (that POST could in theory be replayed/forged by a visitor's
-        # own browser, since success_url is also a browser redirect target,
-        # not only a server-to-server webhook).
+        # Re-check via the Search Transaction API rather than trusting the
+        # redirect POST (which a visitor's browser could forge/replay).
         verified_ok = False
         verified_amount = None
-        if tran_id:
+        pg_txnid = ''
+        if tran_id and donation:
             try:
                 check = requests.get(
                     f'{self._base_url()}/api/v1/trxcheck/request.php',
@@ -99,25 +98,22 @@ class AamarPayGateway(PaymentGateway):
                     timeout=15,
                 )
                 check_data = check.json()
-                if check_data.get('status_code') == '2':  # 2 = Successful
-                    verified_ok = True
-                    try:
-                        verified_amount = Decimal(check_data.get('amount', '0'))
-                    except (InvalidOperation, TypeError):
-                        verified_amount = None
-            except Exception:
-                pass
-
-        # SECURITY: never fall back to trusting pay_status alone — that
-        # field arrives via a browser redirect and can be forged by anyone
-        # who knows a donation's transaction_id. Only the server-to-server
-        # Search Transaction API call above (verified_ok) can be trusted.
-        success = verified_ok
+                currency = str(check_data.get('currency', 'BDT')).upper()
+                returned_txn = str(check_data.get('mer_txnid', ''))
+                if (str(check_data.get('status_code')) == '2'  # 2 = Successful
+                        and returned_txn == tran_id
+                        and currency == 'BDT'):
+                    pg_txnid = str(check_data.get('pg_txnid', ''))
+                    verified_amount = Decimal(str(check_data.get('amount', '0')))
+                    verified_ok = bool(pg_txnid)
+            except (requests.RequestException, ValueError, InvalidOperation, TypeError):
+                verified_ok = False
 
         return {
-            'success': success,
+            'success': verified_ok,
             'donation': donation,
-            'gateway_txn_id': post.get('pg_txnid', tran_id),
+            'gateway_txn_id': (pg_txnid or post.get('pg_txnid', '') or tran_id)[:100],
+            'gateway_val_id': f"aamarpay:{pg_txnid}" if verified_ok else None,
             'amount': verified_amount,
             'raw': post.dict(),
         }

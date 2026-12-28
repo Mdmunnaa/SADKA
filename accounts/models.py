@@ -1,5 +1,6 @@
-from django.db import models
 from django.contrib.auth.models import User
+from django.db import models
+from django.db.models import Sum
 
 
 class DonorProfile(models.Model):
@@ -8,6 +9,11 @@ class DonorProfile(models.Model):
     phone = models.CharField(max_length=20, blank=True)
     address = models.TextField(blank=True)
     avatar_url = models.URLField(blank=True)
+    # Only after the person clicks the link we email them do we know the
+    # address is really theirs — and only then are donations made as a guest
+    # with that email attached to this account (see donations.services).
+    email_verified = models.BooleanField('ইমেইল যাচাইকৃত', default=False)
+    email_verified_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     @property
@@ -16,21 +22,11 @@ class DonorProfile(models.Model):
 
     @property
     def total_donated(self):
-        from donations.models import Donation
-        from django.db.models import Sum
-        total = Donation.objects.filter(
-            donor_email=self.user.email,
-            is_verified=True
-        ).aggregate(t=Sum('amount'))['t']
-        return total or 0
+        return self.user.donations.filter(is_verified=True).aggregate(t=Sum('amount'))['t'] or 0
 
     @property
     def donation_count(self):
-        from donations.models import Donation
-        return Donation.objects.filter(
-            donor_email=self.user.email,
-            is_verified=True
-        ).count()
+        return self.user.donations.filter(is_verified=True).count()
 
     def __str__(self):
         return f"{self.display_name} ({self.user.email})"

@@ -28,6 +28,7 @@ from .base import PaymentGateway
 
 
 class SSLCommerzGateway(PaymentGateway):
+    name = 'sslcommerz'
 
     def _base_url(self):
         return 'https://sandbox.sslcommerz.com' if settings.SSLCOMMERZ_SANDBOX else 'https://securepay.sslcommerz.com'
@@ -96,37 +97,46 @@ class SSLCommerzGateway(PaymentGateway):
         from donations.models import Donation
 
         post = request.POST
-        tran_id = post.get('tran_id', '')
+        posted_tran_id = post.get('tran_id', '')
         val_id = post.get('val_id', '')
 
-        donation = None
-        if tran_id:
+        def find(tran_id):
             try:
-                donation = Donation.objects.filter(transaction_id=uuid.UUID(tran_id)).first()
-            except (ValueError, AttributeError):
-                donation = None
+                return Donation.objects.select_related('campaign').filter(
+                    transaction_id=uuid.UUID(tran_id)).first()
+            except (ValueError, AttributeError, TypeError):
+                return None
+
+        donation = find(posted_tran_id) if posted_tran_id else None
 
         verified_ok = False
         verified_amount = None
         if val_id:
             check_data = self._validate(val_id)
-            if check_data.get('status') in ('VALID', 'VALIDATED'):
-                verified_ok = True
+            validated_tran_id = check_data.get('tran_id', '')
+            currency = (check_data.get('currency_type') or check_data.get('currency') or '').upper()
+            # SECURITY: the validation answer must be about THIS donation.
+            # Without this check, one real ৳1,000 payment's val_id could be
+            # replayed to verify any number of other ৳1,000 donations.
+            if (check_data.get('status') in ('VALID', 'VALIDATED')
+                    and validated_tran_id
+                    and validated_tran_id == posted_tran_id
+                    and currency == 'BDT'):
+                donation = find(validated_tran_id)
+                verified_ok = donation is not None
                 try:
-                    verified_amount = Decimal(check_data.get('amount', '0'))
+                    verified_amount = Decimal(str(check_data.get('amount', '0')))
                 except (InvalidOperation, TypeError):
                     verified_amount = None
+                    verified_ok = False
 
-        # SECURITY: never fall back to trusting post['status'] alone — that
-        # field arrives via a browser redirect and can be forged by anyone
-        # who knows a donation's transaction_id. Only the server-to-server
-        # _validate() call above (verified_ok) can be trusted.
-        success = verified_ok
-
+        # SECURITY: never trust post['status'] alone — it arrives via a
+        # browser redirect and can be forged by anyone.
         return {
-            'success': success,
+            'success': verified_ok,
             'donation': donation,
-            'gateway_txn_id': post.get('bank_tran_id', val_id or tran_id),
+            'gateway_txn_id': (post.get('bank_tran_id') or val_id or posted_tran_id)[:100],
+            'gateway_val_id': f"sslcommerz:{val_id}" if verified_ok else None,
             'amount': verified_amount,
             'raw': post.dict(),
         }

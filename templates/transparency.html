@@ -15,8 +15,24 @@
   <div class="container" style="max-width:900px;">
 
     <p style="color:var(--gray-500); font-size:.97rem; line-height:1.9; margin-bottom:2rem; background:var(--white); padding:1.25rem; border-radius:var(--radius); border:1px solid var(--gray-300);">
-      'সহায়.bd' জনগণের বিশ্বাসের ওপর দাঁড়িয়ে আছে। তাই প্রতিটি টাকা কীভাবে ব্যবহৃত হয় তা এখানে স্পষ্টভাবে জানানো হলো। এই নীতি আমাদের নিবন্ধিত Trust Deed-এর ভিত্তিতে নির্ধারিত।
+      '{{ site.org_name|default:"সহায়.bd" }}' জনগণের বিশ্বাসের ওপর দাঁড়িয়ে আছে। তাই প্রতিটি টাকা কীভাবে ব্যবহৃত হয় তা এখানে স্পষ্টভাবে জানানো হলো।
+      {% if site.is_registered %}এই নীতি আমাদের নিবন্ধিত Trust Deed-এর ভিত্তিতে নির্ধারিত।{% else %}ট্রাস্ট নিবন্ধন প্রক্রিয়াধীন — নিবন্ধন সম্পন্ন হলে Trust Deed অনুযায়ী নীতিগুলো চূড়ান্ত করে এখানে প্রকাশ করা হবে।{% endif %}
     </p>
+
+    <div class="card-grid card-grid-3" style="margin-bottom:2rem;">
+      <div class="sidebar-box" style="margin-bottom:0;"><div class="sidebar-box-body" style="text-align:center;">
+        <div style="font-size:1.5rem; font-weight:800; color:var(--green-700);">৳{{ totals.raised|floatformat:0 }}</div>
+        <div style="font-size:.8rem; color:var(--gray-500);">মোট যাচাইকৃত দান</div>
+      </div></div>
+      <div class="sidebar-box" style="margin-bottom:0;"><div class="sidebar-box-body" style="text-align:center;">
+        <div style="font-size:1.5rem; font-weight:800; color:var(--gray-900);">৳{{ totals.spent|floatformat:0 }}</div>
+        <div style="font-size:.8rem; color:var(--gray-500);">মোট প্রকাশিত খরচ</div>
+      </div></div>
+      <div class="sidebar-box" style="margin-bottom:0;"><div class="sidebar-box-body" style="text-align:center;">
+        <div style="font-size:1.5rem; font-weight:800; color:var(--gray-700);">৳{{ totals.balance|floatformat:0 }}</div>
+        <div style="font-size:.8rem; color:var(--gray-500);">অবশিষ্ট তহবিল</div>
+      </div></div>
+    </div>
 
     {% for section in policy_sections %}
     <div class="sidebar-box" style="margin-bottom:1.25rem;">
@@ -28,6 +44,36 @@
       </div>
     </div>
     {% endfor %}
+
+    <div class="sidebar-box" style="margin-bottom:1.25rem;">
+      <div class="sidebar-box-head"><i class="bi bi-file-earmark-bar-graph-fill me-2" style="color:var(--green-700);"></i>বার্ষিক অডিট রিপোর্ট</div>
+      <div class="sidebar-box-body">
+        {% if site.annual_audit_report %}
+        <a href="{{ site.annual_audit_report.url }}" target="_blank" rel="noopener" class="btn-donate-card" style="text-decoration:none;">
+          <i class="bi bi-download"></i> {{ site.audit_report_year|default:"সর্বশেষ" }} অডিট রিপোর্ট (PDF)
+        </a>
+        {% else %}
+        <p style="color:var(--gray-700); line-height:1.85; font-size:.95rem; margin:0;">প্রথম বার্ষিক অডিট সম্পন্ন হলে রিপোর্টটি এখানে ডাউনলোডের জন্য দেওয়া হবে।</p>
+        {% endif %}
+      </div>
+    </div>
+
+    {% if recent_expenses %}
+    <div class="sidebar-box" style="margin-bottom:1.25rem;">
+      <div class="sidebar-box-head"><i class="bi bi-receipt me-2" style="color:var(--green-700);"></i>সাম্প্রতিক খরচ</div>
+      <div class="sidebar-box-body" style="padding:0;">
+        {% for e in recent_expenses %}
+        <div class="donor-row" style="padding:.75rem 1.15rem;">
+          <div style="flex:1; min-width:0;">
+            <div class="donor-name">{{ e.title }}</div>
+            <div class="donor-time">{{ e.spent_on|date:"d M, Y" }} · <a href="{% url 'campaign_detail' e.campaign.slug %}" style="color:var(--green-700);">{{ e.campaign.title|truncatechars:40 }}</a></div>
+          </div>
+          <div class="donor-amount">৳{{ e.amount|floatformat:0 }}</div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
 
     <p style="color:var(--gray-400); font-size:.85rem; text-align:center; margin-top:1.5rem;">
       দেখুন — <a href="{% url 'trustees' %}" style="color:var(--green-700); font-weight:600;">পরিচালনা পর্ষদ</a> | কোনো প্রশ্ন থাকলে <a href="{% url 'contact' %}" style="color:var(--green-700); font-weight:600;">যোগাযোগ করুন</a>

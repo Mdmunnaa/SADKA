@@ -1,6 +1,6 @@
 from django.shortcuts import render
 from django.contrib.admin.views.decorators import staff_member_required
-from django.db.models import Sum, Count
+from django.db.models import Sum
 from django.http import HttpResponse
 from django.utils import timezone
 from datetime import timedelta, datetime
@@ -11,7 +11,7 @@ from campaigns.audit_report import generate_audit_report_pdf, generate_audit_rep
 
 @staff_member_required
 def admin_dashboard(request):
-    today = timezone.now().date()
+    today = timezone.localdate()  # Bangladesh date, not UTC
     week_ago = today - timedelta(days=7)
 
     # Today's stats
@@ -20,7 +20,7 @@ def admin_dashboard(request):
     today_count = today_donations.count()
 
     # Pending verification
-    pending = Donation.objects.filter(is_verified=False)
+    pending = Donation.objects.filter(status=Donation.STATUS_PENDING)
     pending_count = pending.count()
     pending_total = pending.aggregate(t=Sum('amount'))['t'] or 0
 
@@ -96,7 +96,8 @@ def audit_report(request):
 
     date_from = _parse_date(request.GET.get('date_from', ''))
     date_to = _parse_date(request.GET.get('date_to', ''))
-    selected_ids = request.GET.getlist('campaign')  # empty list == "all campaigns"
+    # empty list == "all campaigns"; anything that isn't a number is ignored
+    selected_ids = [cid for cid in request.GET.getlist('campaign') if cid.isdigit()]
 
     donations = Donation.objects.filter(is_verified=True).select_related('campaign')
     if date_from:
@@ -116,8 +117,9 @@ def audit_report(request):
 
     if request.GET.get('format') == 'csv':
         csv_buf = generate_audit_report_csv(donations, date_from, date_to)
-        filename = f"sohay-audit-report-{timezone.now().strftime('%Y%m%d-%H%M')}.csv"
-        response = HttpResponse(csv_buf.read(), content_type='text/csv; charset=utf-8')
+        filename = f"audit-report-{timezone.localtime().strftime('%Y%m%d-%H%M')}.csv"
+        # UTF-8 BOM so Excel shows Bengali correctly
+        response = HttpResponse('\ufeff' + csv_buf.read(), content_type='text/csv; charset=utf-8')
         response['Content-Disposition'] = f'attachment; filename="{filename}"'
         return response
 
@@ -125,7 +127,7 @@ def audit_report(request):
         donations, date_from, date_to, campaign_filter_label, generated_by,
     )
 
-    filename = f"sohay-audit-report-{timezone.now().strftime('%Y%m%d-%H%M')}.pdf"
+    filename = f"audit-report-{timezone.localtime().strftime('%Y%m%d-%H%M')}.pdf"
     response = HttpResponse(pdf_buf.read(), content_type='application/pdf')
     response['Content-Disposition'] = f'inline; filename="{filename}"'
     return response

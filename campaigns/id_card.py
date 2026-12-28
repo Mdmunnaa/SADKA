@@ -173,8 +173,12 @@ def generate_volunteer_id_card_pdf(volunteer, verify_url):
     photo_h = 24 * mm
     if volunteer.photo:
         try:
+            # Read through the storage API (works for the media folder and for
+            # Cloudflare R2 alike — R2 files have no local .path).
+            with volunteer.photo.open('rb') as fh:
+                photo = ImageReader(BytesIO(fh.read()))
             c.drawImage(
-                volunteer.photo.path, photo_x, photo_y, width=photo_w, height=photo_h,
+                photo, photo_x, photo_y, width=photo_w, height=photo_h,
                 preserveAspectRatio=True, anchor='n', mask='auto',
             )
         except Exception:

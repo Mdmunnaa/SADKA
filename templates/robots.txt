@@ -1,6 +1,10 @@
 User-agent: *
 Allow: /
-Disallow: /admin/
 Disallow: /donate/
+Disallow: /donation/
+Disallow: /accounts/
+Disallow: /dashboard/
+Disallow: /payments/
+Disallow: /recurring-sadaqah/stop/
 
 Sitemap: {{ request.scheme }}://{{ request.get_host }}/sitemap.xml

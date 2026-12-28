@@ -1,0 +1,24 @@
+{% extends 'base.html' %}
+{% block title %}রিমাইন্ডার বন্ধ করুন — {{ site.org_name|default:"সহায়.bd" }}{% endblock %}
+{% block content %}
+<div class="detail-wrap">
+  <div class="container" style="max-width:520px;">
+    <div class="sidebar-box" style="border-top:4px solid var(--green-700);">
+      <div class="sidebar-box-body" style="padding:2rem; text-align:center;">
+        {% if done or not reminder.is_active %}
+          <div style="font-size:2rem; margin-bottom:.5rem;">✅</div>
+          <h2 style="font-weight:800; font-size:1.3rem;">রিমাইন্ডার বন্ধ করা হয়েছে</h2>
+          <p style="color:var(--gray-500); font-size:.9rem;">আপনাকে আর কোনো সদকা রিমাইন্ডার পাঠানো হবে না। চাইলে যেকোনো সময় আবার <a href="{% url 'recurring_signup' %}" style="color:var(--green-700); font-weight:600;">সেট করতে পারবেন</a>।</p>
+        {% else %}
+          <h2 style="font-weight:800; font-size:1.3rem;">সদকা রিমাইন্ডার বন্ধ করবেন?</h2>
+          <p style="color:var(--gray-500); font-size:.9rem;">৳{{ reminder.amount|floatformat:0 }} — {{ reminder.get_frequency_display }} রিমাইন্ডার</p>
+          <form method="post" style="margin-top:1.25rem;">
+            {% csrf_token %}
+            <button type="submit" class="btn-big-donate" style="font-size:.95rem;">হ্যাঁ, রিমাইন্ডার বন্ধ করুন</button>
+          </form>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

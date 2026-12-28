@@ -6,31 +6,40 @@
     <div class="success-box">
       <div class="success-icon">✅</div>
       <h2 class="success-title">জাযাকাল্লাহ খায়রান 🤲</h2>
+      {% if donation.is_verified %}
+      <p class="success-sub">আপনার দান সফলভাবে গ্রহণ ও যাচাই করা হয়েছে।</p>
+      {% else %}
       <p class="success-sub">আপনার ডোনেশন জমা হয়েছে। আমরা শীঘ্রই যাচাই করে নিশ্চিত করবো।</p>
+      {% endif %}
 
       <div style="background:var(--gray-50);border:1px solid var(--gray-300);border-radius:var(--radius);padding:1rem 1.15rem;margin-bottom:1.5rem;text-align:left;">
         <div class="detail-row"><span class="dr-label">ক্যাম্পেইন</span><span class="dr-val" style="max-width:200px;text-align:right;font-size:.85rem;">{{ donation.campaign.title }}</span></div>
         <div class="detail-row"><span class="dr-label">পরিমাণ</span><span class="dr-val" style="color:var(--green-700);">৳{{ donation.amount|floatformat:0 }}</span></div>
         <div class="detail-row"><span class="dr-label">মাধ্যম</span><span class="dr-val">{{ donation.get_payment_method_display }}</span></div>
-        <div class="detail-row"><span class="dr-label">অবস্থা</span><span class="badge-active">যাচাই চলছে</span></div>
+        <div class="detail-row"><span class="dr-label">অবস্থা</span><span class="badge-active">{% if donation.is_verified %}যাচাইকৃত{% else %}যাচাই চলছে{% endif %}</span></div>
       </div>
 
+      {% if not donation.is_verified and not user.is_authenticated %}
+      <p style="font-size:.78rem;color:var(--gray-500);margin-bottom:1rem;">
+        <i class="bi bi-bookmark me-1"></i>এই পাতাটি শুধু এই ব্রাউজারে খোলা যাবে। দান ট্র্যাক করতে <a href="{% url 'donor_register' %}" style="color:var(--green-700);font-weight:600;">অ্যাকাউন্ট খুলুন</a> — একই ইমেইল যাচাই করলে দানটি আপনার ড্যাশবোর্ডে চলে আসবে।
+      </p>
+      {% endif %}
       <p style="font-size:.83rem;color:var(--gray-500);margin-bottom:1rem;">
         <i class="bi bi-megaphone me-1"></i>বন্ধুদের শেয়ার করুন, আরও সাহায্য আসুক!
       </p>
 
       <div style="margin-bottom:1.25rem; border-radius:var(--radius); overflow:hidden; border:1px solid var(--gray-300);">
-        <img src="{% url 'donation_share_card' donation.pk %}" alt="Share card" style="width:100%; display:block;">
+        <img src="{% url 'donation_share_card' donation.transaction_id %}" alt="Share card" style="width:100%; display:block;">
       </div>
 
       <div style="display:flex;flex-direction:column;gap:.6rem;">
         <button data-share="image"
-          data-image-url="{{ request.scheme }}://{{ request.get_host }}{% url 'donation_share_card' donation.pk %}"
+          data-image-url="{{ request.scheme }}://{{ request.get_host }}{% url 'donation_share_card' donation.transaction_id %}"
           data-text="আমি সহায়.bd-তে '{{ donation.campaign.title }}' ক্যাম্পেইনে দান করেছি — আপনিও করুন!"
           class="btn-share-wa" style="justify-content:center;border-radius:var(--radius-sm);padding:.75rem;font-size:.95rem;">
           <i class="bi bi-share-fill"></i> ছবিসহ শেয়ার করুন
         </button>
-        <a href="{% url 'donation_share_card' donation.pk %}" download="sohay-donation.png"
+        <a href="{% url 'donation_share_card' donation.transaction_id %}" download="sohay-donation.png"
           class="btn-share-copy" style="justify-content:center;border-radius:var(--radius-sm);padding:.75rem;font-size:.95rem;">
           <i class="bi bi-download me-1"></i> কার্ডটি ডাউনলোড করুন
         </a>

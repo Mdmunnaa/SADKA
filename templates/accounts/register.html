@@ -17,6 +17,8 @@
 
         <form method="post">
           {% csrf_token %}
+          {% include '_spam_fields.html' %}
+          <input type="hidden" name="next" value="{{ next }}">
 
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:.75rem;margin-bottom:.75rem;">
             <div class="form-field">
@@ -42,7 +44,7 @@
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:.75rem;margin-bottom:1.25rem;">
             <div class="form-field">
               <label>পাসওয়ার্ড <span style="color:var(--red-600)">*</span></label>
-              <input type="password" name="password1" placeholder="কমপক্ষে ৬ অক্ষর" required>
+              <input type="password" name="password1" placeholder="কমপক্ষে ৮ অক্ষর" minlength="8" required>
             </div>
             <div class="form-field">
               <label>পাসওয়ার্ড নিশ্চিত করুন <span style="color:var(--red-600)">*</span></label>
@@ -57,7 +59,7 @@
 
         <p style="text-align:center;margin-top:1.25rem;font-size:.85rem;color:var(--gray-500);">
           আগে থেকে অ্যাকাউন্ট আছে?
-          <a href="{% url 'donor_login' %}" style="color:var(--green-700);font-weight:600;">লগইন করুন</a>
+          <a href="{% url 'donor_login' %}{% if next %}?next={{ next|urlencode }}{% endif %}" style="color:var(--green-700);font-weight:600;">লগইন করুন</a>
         </p>
 
         <div style="text-align:center;margin-top:.75rem;">

@@ -1,9 +1,23 @@
-Django>=5.0,<6.1
-Pillow>=10.0
-deep-translator>=1.11
-reportlab>=4.0
-python-decouple>=3.8
-django-ckeditor-5>=0.2.18
-geoip2>=4.8
-qrcode[pil]>=7.4
-requests>=2.31
+# Exact versions that the test suite was run against (Python 3.10–3.13).
+# Upgrade deliberately: change a version here, run `python manage.py test`, then deploy.
+Django==5.2.18            # LTS — security fixes until April 2028
+Pillow==13.0.0
+reportlab==5.0.1
+qrcode[pil]==8.2
+python-decouple==3.8
+dj-database-url==3.1.2
+whitenoise==6.12.0
+django-ckeditor-5==0.2.20
+nh3==0.3.7
+geoip2==5.3.0
+requests==2.34.2
+deep-translator==1.11.4
+gunicorn==26.2.0 ; sys_platform != "win32"
+
+# Production on Cloudflare: Neon Postgres + R2 media
+psycopg[binary]==3.3.7
+django-storages[s3]==1.14.6
+
+# Optional — install only what your host needs:
+#   MySQL:       mysqlclient
+#   Redis cache: redis
